@@ -1,0 +1,48 @@
+package config
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestMySQLPoolConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		env        map[string]string
+		open, idle int
+		errorText  string
+	}{
+		{name: "默认值", open: defaultMySQLMaxOpenConns, idle: defaultMySQLMaxIdleConns},
+		{name: "只指定较小上限", env: map[string]string{"MYSQL_MAX_OPEN_CONNS": "1"}, open: 1, idle: 1},
+		{name: "自定义", env: map[string]string{"MYSQL_MAX_OPEN_CONNS": "32", "MYSQL_MAX_IDLE_CONNS": "16"}, open: 32, idle: 16},
+		{name: "原始基线", env: map[string]string{"MYSQL_MAX_OPEN_CONNS": "0", "MYSQL_MAX_IDLE_CONNS": "2"}, idle: 2},
+		{name: "关闭空闲保留", env: map[string]string{"MYSQL_MAX_OPEN_CONNS": "8", "MYSQL_MAX_IDLE_CONNS": "0"}, open: 8},
+		{name: "空字符串", env: map[string]string{"MYSQL_MAX_OPEN_CONNS": ""}, errorText: "MYSQL_MAX_OPEN_CONNS"},
+		{name: "负数", env: map[string]string{"MYSQL_MAX_IDLE_CONNS": "-1"}, errorText: "MYSQL_MAX_IDLE_CONNS"},
+		{name: "非整数", env: map[string]string{"MYSQL_MAX_OPEN_CONNS": "1.5"}, errorText: "MYSQL_MAX_OPEN_CONNS"},
+		{name: "溢出", env: map[string]string{"MYSQL_MAX_OPEN_CONNS": "18446744073709551616"}, errorText: "MYSQL_MAX_OPEN_CONNS"},
+		{name: "空闲超过最大连接数", env: map[string]string{"MYSQL_MAX_OPEN_CONNS": "4", "MYSQL_MAX_IDLE_CONNS": "5"}, errorText: "不得大于"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, key := range []string{"MYSQL_MAX_OPEN_CONNS", "MYSQL_MAX_IDLE_CONNS"} {
+				t.Setenv(key, "")
+				if value, ok := tc.env[key]; ok {
+					t.Setenv(key, value)
+				} else if err := os.Unsetenv(key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := Load()
+			if tc.errorText != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.errorText) {
+					t.Fatalf("预期错误包含 %q，实际 %v", tc.errorText, err)
+				}
+				return
+			}
+			if err != nil || cfg.MySQLMaxOpenConns != tc.open || cfg.MySQLMaxIdleConns != tc.idle {
+				t.Fatalf("预期连接池 %d/%d，实际 %d/%d，错误 %v", tc.open, tc.idle, cfg.MySQLMaxOpenConns, cfg.MySQLMaxIdleConns, err)
+			}
+		})
+	}
+}

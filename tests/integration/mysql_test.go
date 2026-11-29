@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -239,6 +240,38 @@ func TestPersistence(t *testing.T) {
 		checkStartupFailure(t, binary, app.FormatDSN(), "只允许初始化空库")
 		checkStartup(t, binary, app.FormatDSN(), "")
 		assertEqual(t, "普通启动及拒绝重复初始化后的结构", before, schemaDDL(t, db))
+	})
+
+	t.Run("连接池配置与启动校验", func(t *testing.T) {
+		t.Setenv("MYSQL_MAX_OPEN_CONNS", "32")
+		t.Setenv("MYSQL_MAX_IDLE_CONNS", "33")
+		checkStartupFailure(t, binary, app.FormatDSN(), "MYSQL_MAX_IDLE_CONNS 不得大于 MYSQL_MAX_OPEN_CONNS")
+
+		t.Setenv("MYSQL_MAX_IDLE_CONNS", "0")
+		t.Setenv("SEATFLOW_DEV_RESERVATION", "true")
+		t.Setenv("SEATFLOW_LOAD_METRICS", "true")
+		checkPool := func(maxOpen int, wantIdle *int) {
+			withServer(t, binary, app.FormatDSN(), "", func(base string) {
+				request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+"/internal/load/pool", nil)
+				requireOK(t, err)
+				response, err := (&http.Client{Timeout: time.Second}).Do(request)
+				requireOK(t, err)
+				defer response.Body.Close()
+				assertEqual(t, "连接池统计 HTTP 状态", http.StatusOK, response.StatusCode)
+				var stats sql.DBStats
+				requireOK(t, json.NewDecoder(response.Body).Decode(&stats))
+				assertEqual(t, "生效的最大连接数", maxOpen, stats.MaxOpenConnections)
+				if wantIdle != nil {
+					assertEqual(t, "实际池空闲连接数", *wantIdle, stats.Idle)
+				}
+				t.Logf("实际连接池 MaxOpenConnections=%d，Idle=%d", stats.MaxOpenConnections, stats.Idle)
+			})
+		}
+		zeroIdle := 0
+		checkPool(32, &zeroIdle)
+		requireOK(t, os.Unsetenv("MYSQL_MAX_OPEN_CONNS"))
+		requireOK(t, os.Unsetenv("MYSQL_MAX_IDLE_CONNS"))
+		checkPool(100, nil)
 	})
 
 	t.Run("保留已有库和失败现场", func(t *testing.T) {

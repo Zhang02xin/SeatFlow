@@ -48,6 +48,8 @@ MySQL 默认监听宿主机的 `127.0.0.1:3306`，使用名为 `seatflow` 的数
 MYSQL_DSN='seatflow:替换为本地应用用户密码@tcp(127.0.0.1:3306)/seatflow?parseTime=true&timeout=5s&readTimeout=5s&writeTimeout=5s' go run ./cmd/server
 ```
 
+Go 服务默认最多打开和保留 100 条 MySQL 连接。可在进程环境设置 `MYSQL_MAX_OPEN_CONNS` 和 `MYSQL_MAX_IDLE_CONNS`。两者接受非负十进制整数。正的最大连接数不得小于显式设置的空闲上限。连接池按服务实例配置，多个实例共用一个 MySQL 时需按总连接预算分配。 [选型实测](docs/milestones/02.6-connection-pool-optimization.md)
+
 ### 首次初始化票务表
 
 确认 `MYSQL_DSN` 指向已创建的空数据库后，首次启动时同时设置 `MYSQL_INIT_SCHEMA=true`。下面的密码占位符需要换成本地应用用户密码。
