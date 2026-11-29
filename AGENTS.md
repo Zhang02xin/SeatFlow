@@ -61,7 +61,6 @@ seatflow/
 │   ├── config/
 │   ├── worker/
 │   └── middleware/
-├── migrations/
 ├── tests/
 ├── deployments/
 └── docs/
@@ -134,9 +133,7 @@ seatflow/
 - 不能认为先执行 SELECT 就可以保证后续 UPDATE 成功。
 - 必须说明关键事务依赖的隔离级别和锁行为。
 
-所有数据库结构变更通过版本化 Migration 管理。
-
-不得擅自修改已经执行过的历史 Migration。
+当前阶段通过 GORM AutoMigrate 初始化空的本地开发库与测试库，并用独立 SQL 补充约束。普通启动不得隐式改表，结构和约束需以真实 MySQL 验证。版本化迁移留待后续工程化阶段。 [数据库初始化与持久化基础](docs/milestones/02.2-database-migration.md)
 
 ## 七、测试与验收规范
 

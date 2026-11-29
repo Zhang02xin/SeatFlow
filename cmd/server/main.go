@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -23,6 +24,9 @@ func main() {
 
 func run() error {
 	cfg := config.Load()
+	if cfg.MySQLInitSchema && cfg.MySQLDSN == "" {
+		return errors.New("MYSQL_INIT_SCHEMA=true 要求配置 MYSQL_DSN")
+	}
 	if cfg.MySQLDSN != "" {
 		db, err := repository.OpenMySQL(cfg.MySQLDSN)
 		if err != nil {
@@ -37,6 +41,18 @@ func run() error {
 				slog.Error("关闭 MySQL 连接池失败", "error", err)
 			}
 		}()
+		slog.Info("MySQL 连接已建立")
+		if cfg.MySQLInitSchema {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			err := repository.InitializeSchema(ctx, db)
+			cancel()
+			if err != nil {
+				return err
+			}
+			slog.Info("MySQL 表结构初始化完成")
+		}
+	} else {
+		slog.Info("未配置 MYSQL_DSN，跳过 MySQL 连接")
 	}
 
 	router := gin.New()

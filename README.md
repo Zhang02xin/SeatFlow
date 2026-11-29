@@ -1,6 +1,6 @@
 # SeatFlow
 
-SeatFlow 是一个基于 Go 的高并发票务与智能座位分配系统。第一阶段建立模块化单体工程、本地 MySQL 环境和 HTTP 健康检查。
+SeatFlow 是一个基于 Go 的高并发票务与智能座位分配系统。当前已具备模块化单体工程、本地 MySQL 环境、HTTP 健康检查和票务表结构初始化。
 
 ## 技术栈
 
@@ -48,6 +48,22 @@ MySQL 默认监听宿主机的 `127.0.0.1:3306`，使用名为 `seatflow` 的数
 MYSQL_DSN='seatflow:替换为本地应用用户密码@tcp(127.0.0.1:3306)/seatflow?parseTime=true&timeout=5s&readTimeout=5s&writeTimeout=5s' go run ./cmd/server
 ```
 
+### 首次初始化票务表
+
+确认 `MYSQL_DSN` 指向已创建的空数据库后，首次启动时同时设置 `MYSQL_INIT_SCHEMA=true`。下面的密码占位符需要换成本地应用用户密码。
+
+```sh
+MYSQL_INIT_SCHEMA=true MYSQL_DSN='seatflow:替换为本地应用用户密码@tcp(127.0.0.1:3306)/seatflow?timeout=5s&readTimeout=5s&writeTimeout=5s' go run ./cmd/server
+```
+
+日志出现 `MySQL 表结构初始化完成` 后，后续启动省略初始化开关。目标库已有表或视图时，启用开关会报错退出。MySQL 的 DDL 会隐式提交，初始化失败后可能留下部分表或约束。保留失败现场，检查错误后使用空库重新验证。
+
+在 Docker 可用时运行数据库集成测试。测试会自动创建并清理临时 MySQL 容器及其数据库。
+
+```sh
+go test -tags=integration -count=1 ./tests/integration/...
+```
+
 停止容器时执行以下命令。MySQL 数据保存在命名卷中。
 
 ```sh
@@ -59,3 +75,4 @@ docker compose --env-file .env -f deployments/compose.yaml down
 - [开发规范](AGENTS.md)
 - [总体架构](docs/architecture.md)
 - [第一阶段里程碑](docs/milestones/01-foundation.md)
+- [第二阶段数据库初始化方案](docs/milestones/02.2-database-migration.md)

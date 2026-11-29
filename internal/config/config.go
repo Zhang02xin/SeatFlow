@@ -3,8 +3,9 @@ package config
 import "os"
 
 type Config struct {
-	HTTPAddr string
-	MySQLDSN string
+	HTTPAddr        string
+	MySQLDSN        string
+	MySQLInitSchema bool
 }
 
 func Load() Config {
@@ -14,7 +15,8 @@ func Load() Config {
 	}
 
 	return Config{
-		HTTPAddr: addr,
-		MySQLDSN: os.Getenv("MYSQL_DSN"),
+		HTTPAddr:        addr,
+		MySQLDSN:        os.Getenv("MYSQL_DSN"),
+		MySQLInitSchema: os.Getenv("MYSQL_INIT_SCHEMA") == "true",
 	}
 }
