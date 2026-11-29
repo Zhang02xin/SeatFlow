@@ -91,6 +91,61 @@ curl -fsS 'http://127.0.0.1:8080/api/v1/showtimes/101/seats'
 docker compose --env-file .env -f deployments/compose.yaml down
 ```
 
+## 本地电影院购票演示
+
+准备 Go、Docker、Node.js 22.18 及以上版本和 npm。以下流程使用独立容器和专用库 `seatflow_frontend_demo`，与 Compose 的开发库隔离。运行命令前确认宿主端口 3307、8080 和 5173 空闲。
+
+### 建立并启动演示库
+
+在仓库根目录执行。示例为一次性容器生成独立凭据。
+
+```sh
+export MYSQL_ROOT_PASSWORD="$(openssl rand -hex 24)"
+export MYSQL_PASSWORD="$(openssl rand -hex 24)"
+docker run --detach --rm --name seatflow-frontend-demo \
+  --publish 127.0.0.1:3307:3306 \
+  --env MYSQL_ROOT_PASSWORD --env MYSQL_PASSWORD \
+  --env MYSQL_DATABASE=seatflow_frontend_demo --env MYSQL_USER=seatflow_demo mysql:8.4
+
+until docker exec seatflow-frontend-demo sh -c \
+  'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --protocol=tcp -h127.0.0.1 -uroot -N -e "SELECT 1"' >/dev/null 2>&1
+do
+  sleep 1
+done
+
+export MYSQL_DSN="seatflow_demo:${MYSQL_PASSWORD}@tcp(127.0.0.1:3307)/seatflow_frontend_demo?timeout=2s&readTimeout=5s&writeTimeout=5s"
+HTTP_ADDR=127.0.0.1:8080 SEATFLOW_DEV_RESERVATION=true MYSQL_INIT_SCHEMA=true go run ./cmd/server
+```
+
+首次建表完成后，另开终端在仓库根目录加载演示数据。客户端使用默认的遇错即停模式。脚本要求专用库名和八张空表。再次执行时会拒绝写入已有数据。
+
+```sh
+docker exec -i seatflow-frontend-demo sh -c \
+  'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql --default-character-set=utf8mb4 -uroot seatflow_frontend_demo' \
+  < scripts/frontend-demo.sql
+```
+
+同一演示库后续启动 Go 服务时省略 `MYSQL_INIT_SCHEMA`。`SEATFLOW_DEV_RESERVATION=true` 只允许显式回环监听。结束时先停止 Go 和 Vite，再按需要执行 `docker stop seatflow-frontend-demo` 结束这次临时演示。
+
+### 启动页面及验证
+
+```sh
+cd web
+npm ci
+npm run dev
+```
+
+浏览器打开 `http://127.0.0.1:5173`。开发代理默认转发到同机 `127.0.0.1:8080`。需要其它后端端口时，设置 `SEATFLOW_API_PORT` 再启动 Vite。页面右上角可切换 501、502、503，身份随当前标签页保存。演示抢座时，在两个独立浏览器窗口选不同身份并刷新同一放映场次。订单详情的倒计时依据服务端到期时间，座位以 Worker 完成释放后的最新库存为准。
+
+```sh
+npm run typecheck
+npm test
+npm run build
+npm run test:e2e
+```
+
+端到端测试需要本机 Google Chrome、上述两项服务及一套刚加载的专用夹具。测试会建单、支付及取消，并等待一次完整的五分钟到期。 [前端与联调验收](docs/milestones/02.7-frontend-demo.md)
+
 ## 工程文档
 
 - [开发规范](AGENTS.md)
