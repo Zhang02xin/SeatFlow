@@ -8,9 +8,9 @@ SeatFlow 采用[模块化单体](decisions/0001-modular-monolith.md)。应用由
 | --- | --- |
 | `cmd/server` | 装配配置、数据库连接和 HTTP 路由，启动服务 |
 | `internal/config` | 从进程环境读取 HTTP 监听地址和可选的 MySQL 连接配置 |
-| `internal/handler` | 处理 HTTP 请求并生成响应，目前提供健康检查 |
-| `internal/service` | 承载后续业务规则并协调事务边界 |
-| `internal/repository` | 初始化数据库连接并承载后续持久化操作 |
+| `internal/handler` | 处理 HTTP 请求并生成响应，提供健康检查和场次座位查询 |
+| `internal/service` | 处理查询结果和座位状态，后续承载业务事务边界 |
+| `internal/repository` | 初始化数据库连接、建表并执行持久化查询 |
 | `internal/model` | 定义后续业务实体和数据结构 |
 | `internal/repository/schema_constraints.sql` | 空库初始化使用的外键补充 SQL |
 | `tests` | 存放跨包集成测试。包内测试与对应代码放在一起 |
@@ -22,6 +22,8 @@ SeatFlow 采用[模块化单体](decisions/0001-modular-monolith.md)。应用由
 ## 运行边界
 
 `GET /healthz` 返回 HTTP 200 和 `{"status":"ok"}`，表示 HTTP 服务可响应。设置 `MYSQL_DSN` 后，应用会在监听前通过 GORM 初始化 MySQL 连接，连接失败时退出。MySQL 容器使用应用账号查询 `SELECT 1` 来检查数据库健康状态。
+
+`/api/v1` 提供演出、场次与座位图的只读查询。未配置数据库时这些接口返回 503，健康检查仍可响应。 [场次与座位查询](milestones/02.3-seat-query.md)
 
 ## 数据库结构初始化
 

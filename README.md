@@ -64,6 +64,25 @@ MYSQL_INIT_SCHEMA=true MYSQL_DSN='seatflow:替换为本地应用用户密码@tcp
 go test -tags=integration -count=1 ./tests/integration/...
 ```
 
+### 加载演示数据并查看座位
+
+确认 `.env` 中的 `MYSQL_DATABASE` 指向已建表的本地演示库，再执行以下命令。脚本使用固定 ID；如有冲突，会报错并回滚本次导入。
+
+```sh
+docker compose --env-file .env -f deployments/compose.yaml exec -T mysql \
+  sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" exec mysql --no-defaults --default-character-set=utf8mb4 --protocol=TCP --host=127.0.0.1 --user="$MYSQL_USER" --database="$MYSQL_DATABASE"' \
+  < scripts/seed-demo.sql
+```
+
+使用 `MYSQL_DSN` 正常启动服务后，可调用以下查询接口。
+
+```sh
+curl -fsS 'http://127.0.0.1:8080/api/v1/events?limit=20'
+curl -fsS 'http://127.0.0.1:8080/api/v1/events/1/showtimes'
+curl -fsS 'http://127.0.0.1:8080/api/v1/showtimes/101'
+curl -fsS 'http://127.0.0.1:8080/api/v1/showtimes/101/seats'
+```
+
 停止容器时执行以下命令。MySQL 数据保存在命名卷中。
 
 ```sh
@@ -76,3 +95,4 @@ docker compose --env-file .env -f deployments/compose.yaml down
 - [总体架构](docs/architecture.md)
 - [第一阶段里程碑](docs/milestones/01-foundation.md)
 - [第二阶段数据库初始化方案](docs/milestones/02.2-database-migration.md)
+- [第二阶段场次与座位查询](docs/milestones/02.3-seat-query.md)

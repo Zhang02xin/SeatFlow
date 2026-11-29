@@ -25,7 +25,7 @@ import (
 	"gorm.io/gorm/logger"
 )
 
-func startMySQL(t *testing.T) *mysqldriver.Config {
+func startMySQL(t *testing.T) (*mysqldriver.Config, string) {
 	t.Helper()
 	name := "seatflow-test-" + strings.ToLower(rand.Text())
 	password := rand.Text()
@@ -76,12 +76,12 @@ func startMySQL(t *testing.T) *mysqldriver.Config {
 				t.Fatalf("需要 MySQL 8.4，实际版本 %s", version)
 			}
 			t.Logf("隔离 MySQL %s 已可查询", version)
-			return cfg
+			return cfg, container
 		}
 		time.Sleep(250 * time.Millisecond)
 	}
 	t.Fatalf("临时 MySQL 就绪超时: %v", err)
-	return nil
+	return nil, ""
 }
 
 func openMySQL(t *testing.T, cfg *mysqldriver.Config) *gorm.DB {
@@ -127,12 +127,17 @@ func serverEnv(dsn, flag, address string) []string {
 
 func checkStartup(t *testing.T, binary, dsn, flag string) {
 	t.Helper()
+	withServer(t, binary, dsn, flag, nil)
+}
+
+func withServer(t *testing.T, binary, dsn, flag string, ready func(string)) {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	requireOK(t, err)
 	address := listener.Addr().String()
 	requireOK(t, listener.Close())
 
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary)
 	cmd.Env = serverEnv(dsn, flag, address)
@@ -158,6 +163,9 @@ func checkStartup(t *testing.T, binary, dsn, flag string) {
 		requireOK(t, errors.Join(readErr, closeErr))
 		if response.StatusCode != http.StatusOK || string(body) != `{"status":"ok"}` {
 			t.Fatalf("健康检查: HTTP %d %s", response.StatusCode, body)
+		}
+		if ready != nil {
+			ready("http://" + address)
 		}
 		return
 	}
@@ -200,7 +208,7 @@ func checkMySQLError(t *testing.T, err error, number uint16) {
 }
 
 func TestPersistence(t *testing.T) {
-	cfg := startMySQL(t)
+	cfg, _ := startMySQL(t)
 	admin := openMySQL(t, cfg)
 	binary := buildServer(t)
 	db, app := createSchema(t, admin, cfg, "seatflow_test_main")

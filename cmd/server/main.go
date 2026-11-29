@@ -12,7 +12,9 @@ import (
 	"github.com/Zhang02xin/SeatFlow/internal/config"
 	"github.com/Zhang02xin/SeatFlow/internal/handler"
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
+	"github.com/Zhang02xin/SeatFlow/internal/service"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func main() {
@@ -27,8 +29,10 @@ func run() error {
 	if cfg.MySQLInitSchema && cfg.MySQLDSN == "" {
 		return errors.New("MYSQL_INIT_SCHEMA=true 要求配置 MYSQL_DSN")
 	}
+	var db *gorm.DB
 	if cfg.MySQLDSN != "" {
-		db, err := repository.OpenMySQL(cfg.MySQLDSN)
+		var err error
+		db, err = repository.OpenMySQL(cfg.MySQLDSN)
 		if err != nil {
 			return err
 		}
@@ -58,6 +62,7 @@ func run() error {
 	router := gin.New()
 	router.Use(gin.Recovery())
 	router.GET("/healthz", handler.Healthz)
+	handler.RegisterSeatQueries(router, service.NewSeatQuery(repository.NewSeatQuery(db)))
 
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,

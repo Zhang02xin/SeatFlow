@@ -1,0 +1,109 @@
+package handler
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+
+	"github.com/Zhang02xin/SeatFlow/internal/repository"
+	"github.com/Zhang02xin/SeatFlow/internal/service"
+	"github.com/gin-gonic/gin"
+)
+
+type seatQueryHandler struct {
+	queries *service.SeatQuery
+}
+
+func RegisterSeatQueries(router *gin.Engine, queries *service.SeatQuery) {
+	h := seatQueryHandler{queries: queries}
+	api := router.Group("/api/v1")
+	api.GET("/events", h.events)
+	api.GET("/events/:id/showtimes", h.showtimes)
+	api.GET("/showtimes/:id", h.showtime)
+	api.GET("/showtimes/:id/seats", h.seats)
+}
+
+func (h seatQueryHandler) events(c *gin.Context) {
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil {
+		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "查询参数无效")
+		return
+	}
+	for _, name := range []string{"limit", "after_id"} {
+		if len(query[name]) > 1 {
+			writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", name+" 只能出现一次")
+			return
+		}
+	}
+	limit := uint64(20)
+	if query.Has("limit") {
+		limit, err = strconv.ParseUint(query.Get("limit"), 10, 64)
+		if err != nil || limit < 1 || limit > 100 {
+			writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "limit 必须为 1 到 100 的整数")
+			return
+		}
+	}
+	var afterID uint64
+	if query.Has("after_id") {
+		afterID, err = strconv.ParseUint(query.Get("after_id"), 10, 64)
+		if err != nil {
+			writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "after_id 必须为有效的非负整数")
+			return
+		}
+	}
+	result, err := h.queries.Events(c.Request.Context(), afterID, int(limit))
+	writeResult(c, result, err)
+}
+
+func (h seatQueryHandler) showtimes(c *gin.Context) {
+	id, ok := pathID(c)
+	if ok {
+		result, err := h.queries.Showtimes(c.Request.Context(), id)
+		writeResult(c, result, err)
+	}
+}
+
+func (h seatQueryHandler) showtime(c *gin.Context) {
+	id, ok := pathID(c)
+	if ok {
+		result, err := h.queries.Showtime(c.Request.Context(), id)
+		writeResult(c, result, err)
+	}
+}
+
+func (h seatQueryHandler) seats(c *gin.Context) {
+	id, ok := pathID(c)
+	if ok {
+		result, err := h.queries.Seats(c.Request.Context(), id)
+		writeResult(c, result, err)
+	}
+}
+
+func pathID(c *gin.Context) (uint64, bool) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "资源 ID 必须为有效的正整数")
+		return 0, false
+	}
+	return id, true
+}
+
+func writeResult(c *gin.Context, result any, err error) {
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, result)
+	case errors.Is(err, service.ErrEventNotFound), errors.Is(err, service.ErrShowtimeNotFound):
+		writeError(c, http.StatusNotFound, "NOT_FOUND", err.Error())
+	case errors.Is(err, repository.ErrDatabaseUnavailable):
+		writeError(c, http.StatusServiceUnavailable, "DATABASE_UNAVAILABLE", "数据库暂不可用")
+	default:
+		slog.ErrorContext(c.Request.Context(), "场次与座位查询失败", "route", c.FullPath(), "id", c.Param("id"), "error", err)
+		writeError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "服务内部错误")
+	}
+}
+
+func writeError(c *gin.Context, status int, code, message string) {
+	c.JSON(status, gin.H{"error": gin.H{"code": code, "message": message}})
+}
