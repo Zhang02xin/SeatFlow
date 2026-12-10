@@ -261,28 +261,21 @@ func waitReservationCondition(t *testing.T, label string, condition func(context
 	}
 }
 
-func verifySameSeat(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {
+func verifySameSeat(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
 	base := reservationTestServer(t, db)
-	holder := openReservationTransaction(t, db)
-	lockReservationSeat(t, holder, 701)
+	gated, waiting, release := pauseLifecycleCommit(t, cfg)
+	first := asyncReservation(t, reservationTestServer(t, gated), "501", "same-seat-a", reservationOne)
+	awaitLifecycleCommit(t, waiting)
 	results := []<-chan reservationHTTPResult{
-		asyncReservation(t, base, "501", "same-seat-a", reservationOne),
 		asyncReservation(t, base, "502", "same-seat-b", reservationOne),
 		asyncReservation(t, base, "503", "same-seat-c", reservationOne),
 	}
-	waitForReservationLock(t, db, "show_seats", "PRIMARY", len(results))
-	requireOK(t, holder.Commit().Error)
-	success := 0
+	waitForReservationLock(t, db, "seat_allocations", "PRIMARY", len(results))
+	release()
+	expectReservation(t, awaitReservation(t, first), 201, "")
 	for _, done := range results {
-		actual := awaitReservation(t, done)
-		if actual.status == 201 {
-			expectReservation(t, actual, 201, "")
-			success++
-		} else {
-			expectReservation(t, actual, 409, "SEAT_UNAVAILABLE")
-		}
+		expectReservation(t, awaitReservation(t, done), 409, "SEAT_UNAVAILABLE")
 	}
-	assertEqual(t, "恰好一人抢到座位", 1, success)
 	assertReservationTables(t, db, 1, 1, 1)
 }
 
@@ -297,8 +290,8 @@ func verifyOrderOverlap(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {
 	var earlyLocks int
 	requireOK(t, db.Raw(`SELECT COUNT(*) FROM performance_schema.data_locks
 		WHERE OBJECT_SCHEMA=DATABASE() AND OBJECT_NAME='show_seats' AND INDEX_NAME='PRIMARY'
-		AND LOCK_STATUS='GRANTED' AND LOCK_MODE='X,REC_NOT_GAP' AND LOCK_DATA='101, 701'`).Row().Scan(&earlyLocks))
-	assertEqual(t, "反序提交已先持有 701 排他锁", 1, earlyLocks)
+		AND LOCK_STATUS='GRANTED' AND LOCK_MODE='S,REC_NOT_GAP' AND LOCK_DATA='101, 701'`).Row().Scan(&earlyLocks))
+	assertEqual(t, "反序提交已先持有 701 共享锁", 1, earlyLocks)
 	expectReservation(t, submitReservation(t.Context(), base, "503", "disjoint", `{"showtime_id":"101","seat_ids":["704"]}`), 201, "")
 	requireOK(t, holder.Commit().Error)
 	a, b := awaitReservation(t, first), awaitReservation(t, second)
@@ -335,23 +328,36 @@ func verifyShowtimeLock(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {
 	assertReservationTables(t, db, 1, 1, 1)
 }
 
-func verifyWindowDuringWait(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {
+func verifyWindowDuringWait(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
 	base := reservationTestServer(t, db)
-	closeAt := reservationDBTime(t, db).Add(1500 * time.Millisecond)
+	seedLifecycleOrder(t, db, 801, 101, 701, reservationDBTime(t, db).Add(time.Minute))
+	gated, waiting, release := pauseLifecycleCommit(t, cfg)
+	closeAt := reservationDBTime(t, db).Add(2 * time.Second)
 	requireOK(t, db.Exec("UPDATE showtimes SET sales_close_at=? WHERE id=101", closeAt).Error)
-	holder := openReservationTransaction(t, db)
-	lockReservationSeat(t, holder, 701)
-	pending := asyncReservation(t, base, "501", "window", reservationOne)
-	waitForReservationLock(t, db, "show_seats", "PRIMARY", 1)
+	closed := make(chan error, 1)
+	go func() {
+		_, err := newLifecycleService(gated).Cancel(t.Context(), 501, 801)
+		closed <- err
+	}()
+	awaitLifecycleCommit(t, waiting)
+	pending := asyncReservation(t, base, "502", "window", reservationOne)
+	waitForReservationLock(t, db, "seat_allocations", "PRIMARY", 1)
 	if !reservationDBTime(t, db).Before(closeAt) {
 		t.Fatal("在停售前未观察到锁等待")
 	}
 	waitReservationCondition(t, "数据库时钟到达停售时间", func(ctx context.Context) bool {
 		return !reservationDBTime(t, db.WithContext(ctx)).Before(closeAt)
 	})
-	requireOK(t, holder.Commit().Error)
+	release()
+	requireOK(t, <-closed)
 	expectReservation(t, awaitReservation(t, pending), 409, "SALE_NOT_OPEN")
-	assertReservationTables(t, db, 0, 0, 0)
+	assertLifecycleState(t, db, 801, "CANCELLED", 0)
+	var orders, items, allocations int
+	requireOK(t, db.Raw(`SELECT (SELECT COUNT(*) FROM orders), (SELECT COUNT(*) FROM order_items),
+		(SELECT COUNT(*) FROM seat_allocations)`).Row().Scan(&orders, &items, &allocations))
+	assertEqual(t, "仅保留原订单", 1, orders)
+	assertEqual(t, "仅保留原历史明细", 1, items)
+	assertEqual(t, "无占用残留", 0, allocations)
 }
 
 func verifyOrderIdempotency(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {

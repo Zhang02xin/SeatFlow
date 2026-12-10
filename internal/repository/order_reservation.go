@@ -89,19 +89,13 @@ func (r *OrderReservation) InsertOrder(tx *gorm.DB, order *model.Order) (int64, 
 	return result.RowsAffected, result.Error
 }
 
-func (r *OrderReservation) LockSeat(tx *gorm.DB, showtimeID, seatID uint64) (model.ShowSeat, error) {
+func (r *OrderReservation) LockSeatForShare(tx *gorm.DB, showtimeID, seatID uint64) (model.ShowSeat, error) {
 	var seat model.ShowSeat
-	result := tx.Raw("SELECT seat_id, venue_id, sale_enabled, price_minor FROM show_seats WHERE showtime_id = ? AND seat_id = ? FOR UPDATE", showtimeID, seatID).Scan(&seat)
+	result := tx.Raw("SELECT seat_id, venue_id, sale_enabled, price_minor FROM show_seats WHERE showtime_id = ? AND seat_id = ? FOR SHARE", showtimeID, seatID).Scan(&seat)
 	if result.Error == nil && result.RowsAffected == 0 {
 		return seat, gorm.ErrRecordNotFound
 	}
 	return seat, result.Error
-}
-
-func (r *OrderReservation) HasAllocation(tx *gorm.DB, showtimeID uint64, seats []uint64) (bool, error) {
-	var id uint64
-	result := tx.Raw("SELECT seat_id FROM seat_allocations WHERE showtime_id = ? AND seat_id IN ? LIMIT 1", showtimeID, seats).Scan(&id)
-	return result.RowsAffected > 0, result.Error
 }
 
 func (r *OrderReservation) SeatLabels(tx *gorm.DB, venueID uint64, seatIDs []uint64) (map[uint64]model.VenueSeat, error) {

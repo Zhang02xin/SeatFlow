@@ -25,6 +25,30 @@ import (
 func lifecyclePayBeforeDeadline(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
 	deadline := reservationDBTime(t, db).Add(1500 * time.Millisecond)
 	seedLifecycleOrder(t, db, 801, 101, 701, deadline)
+	gated, waiting, release := pauseLifecycleCommit(t, cfg)
+	base := lifecycleServer(t, gated)
+	pay := make(chan reservationHTTPResult, 1)
+	go func() { pay <- lifecycleRequest(t.Context(), base, "POST", orderPath(801)+"/pay", "501") }()
+	awaitLifecycleCommit(t, waiting)
+	waitReservationCondition(t, "到达数据库截止时间", func(ctx context.Context) bool {
+		return !reservationDBTime(t, db.WithContext(ctx)).Before(deadline)
+	})
+	scanner := newLifecycleWorker(db)
+	done := make(chan error, 1)
+	go func() { done <- scanner.ScanOnce(t.Context()) }()
+	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
+	release()
+	lifecycleAssert(t, awaitReservation(t, pay), 200, "", nil)
+	requireOK(t, <-done)
+	order := assertLifecycleState(t, db, 801, "PAID", 1)
+	if !order.PaidAt.Before(deadline) {
+		t.Fatalf("确认时间应早于截止: %v >= %v", order.PaidAt, deadline)
+	}
+	t.Log("截止前完成支付判定并暂停真实 COMMIT，截止后 Worker 实际扫描到候选并等待订单锁；支付提交后 Worker 跳过")
+}
+
+func pauseLifecycleCommit(t *testing.T, cfg *mysqldriver.Config) (*gorm.DB, <-chan struct{}, func()) {
+	t.Helper()
 	raw := cfg.Clone()
 	raw.ParseTime, raw.Loc = true, time.UTC
 	connector, err := mysqldriver.NewConnector(raw)
@@ -35,36 +59,24 @@ func lifecyclePayBeforeDeadline(t *testing.T, db *gorm.DB, cfg *mysqldriver.Conf
 	t.Cleanup(func() { requireOK(t, pool.Close()) })
 	gated, err := gorm.Open(gormmysql.New(gormmysql.Config{Conn: pool}), &gorm.Config{})
 	requireOK(t, err)
-	base := lifecycleServer(t, gated)
-	t.Cleanup(func() {
+	resume := func() {
 		select {
 		case <-release:
 		default:
 			close(release)
 		}
-	})
-	pay := make(chan reservationHTTPResult, 1)
-	go func() { pay <- lifecycleRequest(t.Context(), base, "POST", orderPath(801)+"/pay", "501") }()
+	}
+	t.Cleanup(resume)
+	return gated, waiting, resume
+}
+
+func awaitLifecycleCommit(t *testing.T, waiting <-chan struct{}) {
+	t.Helper()
 	select {
 	case <-waiting:
 	case <-time.After(4 * time.Second):
-		t.Fatal("支付未在截止前取得锁并进入提交")
+		t.Fatal("未进入提交")
 	}
-	waitReservationCondition(t, "到达数据库截止时间", func(ctx context.Context) bool {
-		return !reservationDBTime(t, db.WithContext(ctx)).Before(deadline)
-	})
-	scanner := newLifecycleWorker(db)
-	done := make(chan error, 1)
-	go func() { done <- scanner.ScanOnce(t.Context()) }()
-	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
-	close(release)
-	lifecycleAssert(t, awaitReservation(t, pay), 200, "", nil)
-	requireOK(t, <-done)
-	order := assertLifecycleState(t, db, 801, "PAID", 1)
-	if !order.PaidAt.Before(deadline) {
-		t.Fatalf("确认时间应早于截止: %v >= %v", order.PaidAt, deadline)
-	}
-	t.Log("截止前完成支付判定并暂停真实 COMMIT，截止后 Worker 实际扫描到候选并等待订单锁；支付提交后 Worker 跳过")
 }
 
 func lifecycleCommitRecovery(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
@@ -130,13 +142,13 @@ func lifecycleCommitRecovery(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config)
 func lifecycleDuplicateWorkers(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {
 	seedLifecycleOrder(t, db, 801, 101, 701, reservationDBTime(t, db).Add(-time.Minute))
 	holder := openReservationTransaction(t, db)
-	lockReservationSeat(t, holder, 701)
+	lockLifecycleOrder(t, holder, 801)
 	left, right := newLifecycleWorker(db), newLifecycleWorker(db)
 	a, b := make(chan error, 1), make(chan error, 1)
 	go func() { a <- left.ScanOnce(t.Context()) }()
-	waitForReservationLock(t, db, "show_seats", "PRIMARY", 1)
-	go func() { b <- right.ScanOnce(t.Context()) }()
 	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
+	go func() { b <- right.ScanOnce(t.Context()) }()
+	waitForReservationLock(t, db, "orders", "PRIMARY", 2)
 	requireOK(t, holder.Commit().Error)
 	requireOK(t, <-a)
 	requireOK(t, <-b)
@@ -166,11 +178,11 @@ func lifecycleWorkerCursor(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
 	seedLifecycleOrder(t, db, 804, 101, 704, now.Add(-2*time.Minute))
 	seedLifecycleOrder(t, db, 805, 101, 707, now.Add(-time.Minute))
 	holder := openReservationTransaction(t, db)
-	lockReservationSeat(t, holder, 703)
+	lockLifecycleOrder(t, holder, 803)
 	started := time.Now()
 	done := make(chan error, 1)
 	go func() { done <- scanner.ScanOnce(t.Context()) }()
-	waitForReservationLock(t, db, "show_seats", "PRIMARY", 1)
+	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
 	requireOK(t, <-done)
 	elapsed := time.Since(started)
 	if elapsed < 5*time.Second || elapsed > 6500*time.Millisecond {
@@ -250,14 +262,14 @@ func lifecycleRestart(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
 	seedLifecycleOrder(t, db, 802, 101, 702, now.Add(-2*time.Minute))
 	seedLifecycleOrder(t, db, 803, 101, 703, now.Add(-time.Minute))
 	httpHolder, workerHolder := openReservationTransaction(t, db), openReservationTransaction(t, db)
-	lockReservationSeat(t, httpHolder, 701)
-	lockReservationSeat(t, workerHolder, 702)
+	lockLifecycleOrder(t, httpHolder, 801)
+	lockLifecycleOrder(t, workerHolder, 802)
 	binary := buildServer(t)
 	first := startLifecycleProcess(t, binary, cfg)
-	waitForReservationLock(t, db, "show_seats", "PRIMARY", 1)
+	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
 	done := make(chan reservationHTTPResult, 1)
 	go func() { done <- lifecycleRequest(t.Context(), first.base, "POST", orderPath(801)+"/pay", "501") }()
-	waitForReservationLock(t, db, "show_seats", "PRIMARY", 2)
+	waitForReservationLock(t, db, "orders", "PRIMARY", 2)
 	requireOK(t, first.cmd.Process.Signal(syscall.SIGTERM))
 	waitReservationCondition(t, "退出时停止接收新请求", func(ctx context.Context) bool {
 		return lifecycleRequest(ctx, first.base, "GET", "/healthz", "501").err != nil

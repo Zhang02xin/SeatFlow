@@ -2,13 +2,11 @@
 
 ## 源码基线
 
-- 当前核查日期为 2026-12-06。分支为 `main`，跟踪 `origin/main`。HEAD 为 `68a65f7bdbb0553422a18e18c84aaddfcb2cfa9c`（补充 SeatFlow 幂等、事务与订单生命周期笔记）。相对原基线 `e3f040de19615ce81efb5174d327c3eb2b559b2a`，提交差异仅涉及学习文档，业务源码和测试仍对应原基线。
-- 2026-11-30 的初始核查位于原基线，当时工作区有 8 项影厅布局相关修改，涉及演示 SQL、前端布局和样式、浏览器用例、两张截图及 2.7 验收文档。当前快照无这些差异，前端引用已按当前文件重新定位。
-- 源码、测试代码和历史验收报告各有适用范围。恢复文档时未运行服务、测试或压测。学习具体专题前复核对应调用链、测试断言与证据版本。 [源码索引](source-index.md)
+当前源码基线为 2.8。学习具体专题时，按源码索引复核执行路径，测试结果以对应阶段的验收报告为准。 [源码索引](source-index.md) · [2.8 设计与验收](../milestones/02.8-order-lock-granularity.md)
 
 ## 当前交付范围
 
-| 阶段 | 源码能力 | 设计与历史验收 |
+| 阶段 | 源码能力 | 设计与验收 |
 | --- | --- | --- |
 | 1 | 模块化 Go 单体、Gin、HTTP 健康检查、可选 MySQL 连接、本地 Compose | [工程基础](../milestones/01-foundation.md) |
 | 2.1–2.2 | 八张 InnoDB 表，空库初始化以 GORM Model 和补充 SQL 建立约束 | [模型设计](../milestones/02.1-database-design.md) · [初始化及验收](../milestones/02.2-database-migration.md) |
@@ -17,8 +15,9 @@
 | 2.5 | 订单查询、模拟支付、取消、到期 Worker、事务收尾 | [生命周期设计](../milestones/02.5-order-lifecycle.md) · [验收及 EXPLAIN](../milestones/02.5-acceptance.md) |
 | 2.6 | 独立 Go 发压、HTTP 与 MySQL 指标、数据库一致性审计、默认连接池 100/100 | [原始基线](../milestones/02.6-performance-baseline.md) · [连接池对照](../milestones/02.6-connection-pool-optimization.md) |
 | 2.7 | Vue 影院演示调用真实 API，覆盖浏览、选座、建单、支付、取消和历史 | [前端与浏览器验收](../milestones/02.7-frontend-demo.md) |
+| 2.8 | 建单共享锁保护配置，占用主键裁决同座竞争，订单行锁串行状态迁移 | [锁粒度优化与验收](../milestones/02.8-order-lock-granularity.md) |
 
-订单演示使用 `X-Dev-Buyer-ID`。订单接口依赖 `SEATFLOW_DEV_RESERVATION=true` 和显式回环监听，Worker 还要求已连接 MySQL。生产鉴权、真实支付与退款、智能连座、候补与自动递补、Redis、MQ、Agent 和版本化迁移尚未交付。根 README 开头与总体架构文档主要记录工程基础和查询阶段，当前运行边界以启动装配和对应代码为准。 [总体架构](../architecture.md) · [启动装配](../../cmd/server/main.go#L31)
+订单演示使用 `X-Dev-Buyer-ID`。订单接口依赖 `SEATFLOW_DEV_RESERVATION=true` 和显式回环监听，Worker 还要求已连接 MySQL。生产鉴权、真实支付与退款、智能连座、候补与自动递补、Redis、MQ、Agent 和版本化迁移尚未交付。运行边界见启动装配。 [总体架构](../architecture.md) · [启动装配](../../cmd/server/main.go#L31)
 
 ## 模块与业务链路
 
@@ -47,7 +46,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | 01 整体架构与请求执行链路 | 起点 | 进程边界、层职责、购票链路、HTTP 与 Worker 生命周期 | 基本掌握 | [01-architecture.md](01-architecture.md) |
 | 02 数据库设计 | 01 | 八表分工、库存与历史、复合外键及跨表不变量 | 基本掌握 | [02-database-design.md](02-database-design.md) |
-| 03 原子锁座与建单 | 01、02 | 场次共享锁、库存排他锁、加锁顺序、锁后校验与回滚 | 基本掌握 | [03-seat-reservation.md](03-seat-reservation.md) |
+| 03 原子锁座与建单 | 01、02 | 配置共享锁、占用主键、加锁顺序、锁后校验与回滚 | 基本掌握 | [03-seat-reservation.md](03-seat-reservation.md) |
 | 04 请求幂等 | 02、03 | 摘要、唯一键、同键并发、写入顺序及终态重放 | 基本掌握 | [04-idempotency.md](04-idempotency.md) |
 | 05 事务可靠性 | 03、04 | 1213、1205、事务重试、请求预算、提交结果未知 | 基本掌握 | [05-transaction-reliability.md](05-transaction-reliability.md) |
 | 06 订单生命周期 | 02、03、05 | 支付、取消、过期竞态、时间边界与占用归属 | 基本掌握 | [06-order-lifecycle.md](06-order-lifecycle.md) |
@@ -96,7 +95,7 @@ flowchart LR
 
 ### 设计待办与取舍
 
-- **OPT-001 待评审。** 当前支付取订单行锁和库存行锁，最终只更新订单状态和时间。评审时确认取消、到期、重订与停售等相关写路径的锁约束，再验证支付省去库存锁后占用校验、截止语义和锁等待会怎样变化。保留为待验证的优化机会，到专题 11 集中评审。 [设计待办与验证条件](design-backlog.md#opt-001-支付路径可能存在冗余库存锁)
+- **OPT-001 已完成。** 四条链路的锁职责与验收结果已同步。 [设计待办](design-backlog.md#opt-001-订单全生命周期锁粒度)
 - 建单用先存的库存行协调同座竞争，由当前占用的复合主键兜底。Worker 用普通读分批找候选，把最终校验和写入放在逐单事务内。固定时间范围和内存游标便于分页与重启恢复，失败候选可能要等下一趟才重新入选。 [建单锁点](03-seat-reservation.md#用稳定存在的库存行作为加锁点) · [Worker 重扫](07-expiration-worker.md#尝试失败与下一趟重扫)
 
 ### 专题 08 掌握记录

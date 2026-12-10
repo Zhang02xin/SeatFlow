@@ -1,6 +1,6 @@
 # SeatFlow
 
-SeatFlow 是一个基于 Go 的高并发票务与智能座位分配系统。当前已具备模块化单体工程、本地 MySQL 环境、HTTP 健康检查和票务表结构初始化。
+SeatFlow 是一个基于 Go 的高并发票务与智能座位分配系统。当前已完成场次与座位查询、多座原子建单、模拟支付、取消、到期回收和影院购票演示。2.8 完成订单全生命周期锁粒度优化。 [2.8 设计与验收](docs/milestones/02.8-order-lock-granularity.md)
 
 ## 技术栈
 
@@ -153,3 +153,5 @@ npm run test:e2e
 - [第一阶段里程碑](docs/milestones/01-foundation.md)
 - [第二阶段数据库初始化方案](docs/milestones/02.2-database-migration.md)
 - [第二阶段场次与座位查询](docs/milestones/02.3-seat-query.md)
+- [2.7 前端演示与验收](docs/milestones/02.7-frontend-demo.md)
+- [2.8 订单全生命周期锁粒度优化](docs/milestones/02.8-order-lock-granularity.md)

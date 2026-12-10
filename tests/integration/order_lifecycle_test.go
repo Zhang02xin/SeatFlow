@@ -33,11 +33,23 @@ func TestOrderLifecycle(t *testing.T) {
 	}{
 		{"http_and_history", lifecycleHTTP},
 		{"payment_boundary", lifecycleBoundary},
-		{"pay_wins_cancel", func(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) { lifecycleCompetition(t, db, "pay", "cancel") }},
-		{"cancel_wins_pay", func(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) { lifecycleCompetition(t, db, "cancel", "pay") }},
+		{"pay_wins_cancel", func(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
+			lifecycleCompetition(t, db, cfg, "pay", "cancel")
+		}},
+		{"cancel_wins_pay", func(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
+			lifecycleCompetition(t, db, cfg, "cancel", "pay")
+		}},
 		{"pay_wins_expire", lifecyclePayBeforeDeadline},
-		{"expire_wins_pay", func(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) { lifecycleCompetition(t, db, "expire", "pay") }},
-		{"cross_deadline_waiting_for_stock", lifecycleCrossDeadline},
+		{"expire_wins_pay", func(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
+			lifecycleCompetition(t, db, cfg, "expire", "pay")
+		}},
+		{"cross_deadline_waiting_for_order", lifecycleCrossDeadline},
+		{"cancel_concurrent_rebook", func(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
+			lifecycleRebookDuringRelease(t, db, cfg, "cancel")
+		}},
+		{"expire_concurrent_rebook", func(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
+			lifecycleRebookDuringRelease(t, db, cfg, "expire")
+		}},
 		{"rollback_and_rebook", lifecycleRollback},
 		{"real_deadlock", lifecycleDeadlock},
 		{"real_lock_timeout", lifecycleLockTimeout},
@@ -224,21 +236,22 @@ func lifecycleBoundary(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
 	}
 }
 
-func lifecycleCompetition(t *testing.T, db *gorm.DB, first, second string) {
+func lifecycleCompetition(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config, first, second string) {
 	deadline := reservationDBTime(t, db).Add(time.Minute)
 	if first == "expire" {
 		deadline = deadline.Add(-2 * time.Minute)
 	}
 	seedLifecycleOrder(t, db, 801, 101, 701, deadline)
-	repo := repository.NewOrderReservation(db)
-	base := lifecycleServer(t, db)
+	gated, waiting, release := pauseLifecycleCommit(t, cfg)
 	holder := openReservationTransaction(t, db)
+	// 库存被独立事务排他锁定期间，第一笔迁移仍必须完成写入。
 	lockReservationSeat(t, holder, 701)
-	start := func(action string) <-chan reservationHTTPResult {
+	start := func(db *gorm.DB, action string) <-chan reservationHTTPResult {
+		base := lifecycleServer(t, db)
 		done := make(chan reservationHTTPResult, 1)
 		go func() {
 			if action == "expire" {
-				changed, err := service.NewOrderReservation(repo).Expire(t.Context(), 801)
+				changed, err := newLifecycleService(db).Expire(t.Context(), 801)
 				done <- reservationHTTPResult{status: map[bool]int{true: 201, false: 200}[changed], err: err}
 				return
 			}
@@ -246,12 +259,13 @@ func lifecycleCompetition(t *testing.T, db *gorm.DB, first, second string) {
 		}()
 		return done
 	}
-	a := start(first)
-	waitForReservationLock(t, db, "show_seats", "PRIMARY", 1)
-	b := start(second)
+	a := start(gated, first)
+	awaitLifecycleCommit(t, waiting)
+	b := start(db, second)
 	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
-	requireOK(t, holder.Commit().Error)
+	release()
 	winner, loser := awaitReservation(t, a), awaitReservation(t, b)
+	requireOK(t, holder.Commit().Error)
 	requireOK(t, winner.err)
 	requireOK(t, loser.err)
 	if first == "expire" {
@@ -271,18 +285,30 @@ func lifecycleCompetition(t *testing.T, db *gorm.DB, first, second string) {
 			assertLifecycleState(t, db, 801, "CANCELLED", 0)
 		}
 	}
-	t.Logf("实际观察到库存锁和订单锁等待，第一操作 %s 结果 %d，第二操作 %s 结果 %d（释放 201/200 表示处理/跳过）", first, winner.status, second, loser.status)
+	t.Logf("库存排他锁未阻塞迁移，观察到第二操作等待订单锁。%s 结果 %d，%s 结果 %d", first, winner.status, second, loser.status)
+}
+
+func lockLifecycleOrder(t *testing.T, tx *gorm.DB, orderID uint64) {
+	t.Helper()
+	var id uint64
+	requireOK(t, tx.Raw("SELECT id FROM orders WHERE id=? FOR UPDATE", orderID).Row().Scan(&id))
+}
+
+func lockLifecycleAllocation(t *testing.T, tx *gorm.DB) {
+	t.Helper()
+	var id uint64
+	requireOK(t, tx.Raw("SELECT order_id FROM seat_allocations WHERE showtime_id=101 AND seat_id=701 FOR UPDATE").Row().Scan(&id))
 }
 
 func lifecycleCrossDeadline(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {
 	deadline := reservationDBTime(t, db).Add(1400 * time.Millisecond)
 	seedLifecycleOrder(t, db, 801, 101, 701, deadline)
 	holder := openReservationTransaction(t, db)
-	lockReservationSeat(t, holder, 701)
+	lockLifecycleOrder(t, holder, 801)
 	base := lifecycleServer(t, db)
 	done := make(chan reservationHTTPResult, 1)
 	go func() { done <- lifecycleRequest(t.Context(), base, "POST", orderPath(801)+"/pay", "501") }()
-	waitForReservationLock(t, db, "show_seats", "PRIMARY", 1)
+	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
 	if !reservationDBTime(t, db).Before(deadline) {
 		t.Fatal("支付未在截止前阻塞")
 	}
@@ -296,6 +322,43 @@ func lifecycleCrossDeadline(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {
 	requireOK(t, err)
 	assertEqual(t, "到期释放成功", true, changed)
 	assertLifecycleState(t, db, 801, "EXPIRED", 0)
+}
+
+func lifecycleRebookDuringRelease(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config, action string) {
+	base := reservationTestServer(t, db)
+	old := expectReservation(t, submitReservation(t.Context(), base, "501", "old-order", reservationPair), 201, "")
+	if action == "expire" {
+		requireOK(t, db.Exec("UPDATE orders SET created_at = ?, expires_at = ? WHERE id = ?",
+			old.CreatedAt.Add(-time.Hour), old.CreatedAt.Add(-time.Minute), old.ID).Error)
+	}
+	gated, waiting, release := pauseLifecycleCommit(t, cfg)
+	closing := newLifecycleService(gated)
+	closed := make(chan error, 1)
+	go func() {
+		if action == "expire" {
+			_, err := closing.Expire(t.Context(), old.ID)
+			closed <- err
+			return
+		}
+		_, err := closing.Cancel(t.Context(), 501, old.ID)
+		closed <- err
+	}()
+	awaitLifecycleCommit(t, waiting)
+	fresh := asyncReservation(t, base, "502", "replacement-order", reservationPair)
+	waitForReservationLock(t, db, "seat_allocations", "PRIMARY", 1)
+	assertLifecycleState(t, db, old.ID, "PENDING_PAYMENT", 2)
+	release()
+	requireOK(t, <-closed)
+	replacement := expectReservation(t, awaitReservation(t, fresh), 201, "")
+	status := "CANCELLED"
+	if action == "expire" {
+		status = "EXPIRED"
+	}
+	changed, err := newLifecycleService(db).Expire(t.Context(), old.ID)
+	requireOK(t, err)
+	assertEqual(t, "旧任务跳过", false, changed)
+	assertLifecycleState(t, db, old.ID, status, 0)
+	assertLifecycleState(t, db, replacement.ID, "PENDING_PAYMENT", 2)
 }
 
 func lifecycleRollback(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {
@@ -342,17 +405,16 @@ func lifecycleDeadlock(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {
 	base := lifecycleServer(t, db)
 	before := reservationEngineErrors(t, db, 1213)
 	holder := openReservationTransaction(t, db)
-	lockReservationSeat(t, holder, 701)
+	lockLifecycleAllocation(t, holder)
 	requireOK(t, holder.Exec("INSERT INTO events (title, created_at, updated_at) SELECT CONCAT('锁权重-', id), UTC_TIMESTAMP(6), UTC_TIMESTAMP(6) FROM venue_seats").Error)
 	done := make(chan reservationHTTPResult, 1)
-	go func() { done <- lifecycleRequest(t.Context(), base, "POST", orderPath(801)+"/pay", "501") }()
-	waitForReservationLock(t, db, "show_seats", "PRIMARY", 1)
-	var id uint64
-	requireOK(t, holder.Raw("SELECT id FROM orders WHERE id=801 FOR UPDATE").Row().Scan(&id))
+	go func() { done <- lifecycleRequest(t.Context(), base, "POST", orderPath(801)+"/cancel", "501") }()
+	waitForReservationLock(t, db, "seat_allocations", "PRIMARY", 1)
+	lockLifecycleOrder(t, holder, 801)
 	requireOK(t, holder.Commit().Error)
 	lifecycleAssert(t, awaitReservation(t, done), 200, "", nil)
 	assertEqual(t, "真实 MySQL 1213", before+1, reservationEngineErrors(t, db, 1213))
-	assertLifecycleState(t, db, 801, "PAID", 1)
+	assertLifecycleState(t, db, 801, "CANCELLED", 0)
 }
 
 func lifecycleLockTimeout(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
@@ -362,10 +424,10 @@ func lifecycleLockTimeout(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
 	base := lifecycleServer(t, openMySQL(t, short))
 	before := reservationEngineErrors(t, db, 1205)
 	holder := openReservationTransaction(t, db)
-	lockReservationSeat(t, holder, 701)
+	lockLifecycleAllocation(t, holder)
 	done := make(chan reservationHTTPResult, 1)
 	go func() { done <- lifecycleRequest(t.Context(), base, "POST", orderPath(801)+"/cancel", "501") }()
-	waitForReservationLock(t, db, "show_seats", "PRIMARY", 1)
+	waitForReservationLock(t, db, "seat_allocations", "PRIMARY", 1)
 	lifecycleAssert(t, awaitReservation(t, done), 503, "ORDER_TRANSITION_RETRY", nil)
 	assertEqual(t, "真实 MySQL 1205 恰好三次", before+3, reservationEngineErrors(t, db, 1205))
 	assertLifecycleState(t, db, 801, "PENDING_PAYMENT", 1)

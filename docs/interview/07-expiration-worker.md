@@ -88,7 +88,7 @@ LIMIT ?
 
 每个 Worker 独立通过普通读查候选，因此两个实例可以同时选中同一个待支付订单。真正释放由 `Expire` 逐单开启事务，按订单 ID 执行 `SELECT … FOR UPDATE`，取得锁后才判断状态。 [候选查询](../../internal/repository/order_lifecycle.go#L129) · [逐单事务](../../internal/service/order_lifecycle.go#L56) · [订单行锁](../../internal/repository/order_lifecycle.go#L69)
 
-先持锁的事务完成释放并提交后，后到的事务拿锁读到 `EXPIRED`，在读取明细和锁库存之前返回 `changed=false, err=nil`。Worker 将它计为跳过，原关闭时间与占用释放结果保持不变。已有集成用例观察到第二个 Worker 等待订单行锁，并断言重复执行保持初次关闭时间。此次仅核对源码和断言。 [状态复核](../../internal/service/order_lifecycle.go#L118) · [竞争用例](../../tests/integration/order_lifecycle_worker_test.go#L130)
+先持锁的事务完成释放并提交后，后到的事务拿锁读到 `EXPIRED`，在读取明细之前返回 `changed=false, err=nil`。Worker 将它计为跳过，原关闭时间与占用释放结果保持不变。已有集成用例观察到第二个 Worker 等待订单行锁，并断言重复执行保持初次关闭时间。此次仅核对源码和断言。 [状态复核](../../internal/service/order_lifecycle.go#L118) · [竞争用例](../../tests/integration/order_lifecycle_worker_test.go#L130)
 
 ### 面试复述
 

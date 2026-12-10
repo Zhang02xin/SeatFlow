@@ -208,7 +208,8 @@ func (s *OrderReservation) writeReservation(tx *gorm.DB, req ReservationRequest,
 
 	seats := make([]model.ShowSeat, 0, len(req.SeatIDs))
 	for _, seatID := range req.SeatIDs {
-		seat, err := s.repo.LockSeat(tx, show.ID, seatID)
+		// 共享锁稳定可售开关和价格，同座归属由占用主键裁决。
+		seat, err := s.repo.LockSeatForShare(tx, show.ID, seatID)
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			continue
 		}
@@ -232,14 +233,6 @@ func (s *OrderReservation) writeReservation(tx *gorm.DB, req ReservationRequest,
 			return order, nil, ErrSeatUnavailable
 		}
 	}
-	occupied, err := s.repo.HasAllocation(tx, show.ID, req.SeatIDs)
-	if err != nil {
-		return order, nil, err
-	}
-	if occupied {
-		return order, nil, ErrSeatUnavailable
-	}
-
 	labels, err := s.repo.SeatLabels(tx, seats[0].VenueID, req.SeatIDs)
 	if err != nil {
 		return order, nil, err
@@ -260,6 +253,28 @@ func (s *OrderReservation) writeReservation(tx *gorm.DB, req ReservationRequest,
 			SeatLabelSnapshot: label.SeatLabel, UnitPriceMinor: seat.PriceMinor})
 		allocations = append(allocations, model.SeatAllocation{ShowtimeID: show.ID, SeatID: seat.SeatID, OrderID: order.ID})
 	}
+	rows, err = s.repo.InsertItems(tx, items)
+	if err := checkReservationWrite(rows, len(items), err); err != nil {
+		return order, nil, err
+	}
+	// 按座位升序插入。唯一键检查可能等待其他建单提交或旧占用删除，不能用快照预读代替。
+	rows, err = s.repo.InsertAllocations(tx, allocations)
+	seatConflict := repository.ReservationMySQLNumber(err) == 1062
+	if !seatConflict {
+		if err := checkReservationWrite(rows, len(allocations), err); err != nil {
+			return order, nil, err
+		}
+	}
+	observed, err = s.repo.Now(tx)
+	if err != nil {
+		return order, nil, err
+	}
+	if !saleOpen(show.Status, show.SalesOpenAt, show.SalesCloseAt, observed) {
+		return order, nil, ErrSaleNotOpen
+	}
+	if seatConflict {
+		return order, nil, ErrSeatUnavailable
+	}
 	provisionalExpiry := order.ExpiresAt
 	order.CreatedAt, order.UpdatedAt = observed, observed
 	order.ExpiresAt = observed.Add(reservationHold)
@@ -274,17 +289,6 @@ func (s *OrderReservation) writeReservation(tx *gorm.DB, req ReservationRequest,
 		if err := checkReservationWrite(rows, 1, err); err != nil {
 			return order, nil, err
 		}
-	}
-	rows, err = s.repo.InsertItems(tx, items)
-	if err := checkReservationWrite(rows, len(items), err); err != nil {
-		return order, nil, err
-	}
-	rows, err = s.repo.InsertAllocations(tx, allocations)
-	if repository.ReservationMySQLNumber(err) == 1062 {
-		return order, nil, ErrSeatUnavailable
-	}
-	if err := checkReservationWrite(rows, len(allocations), err); err != nil {
-		return order, nil, err
 	}
 	return order, items, nil
 }

@@ -110,7 +110,7 @@ HTTP 请求从独立的 `BaseContext` 派生，Handler 把请求的 context 传�
 ## 专题完整性复核
 
 - 已核对浏览、建单、订单查询、支付、取消和到期的入口、分层职责、涉及表及结果。查询 SQL 保留关键左连接和 HTTP 异常映射。建单与释放以共同事务提交为边界。 [查询 SQL](../../internal/repository/seat_query.go#L35) · [建单事务](../../internal/service/order_reservation.go#L100) · [状态迁移](../../internal/service/order_lifecycle.go#L118)
-- 锁与并发在架构层核对到实际入口。建单使用 `READ COMMITTED`、场次 `FOR SHARE`、库存逐行 `FOR UPDATE`；转态锁定订单后再锁库存。锁顺序、读视图、同键竞争、1205/1213 和提交回执等完整时序由专题 03–07 展开，按 [源码索引](source-index.md) 追踪。 [建单隔离级别与锁](../../internal/repository/order_reservation.go#L46) · [订单锁](../../internal/repository/order_lifecycle.go#L69)
+- 锁与并发在架构层核对到实际入口。建单使用 `READ COMMITTED`、场次与库存配置 `FOR SHARE`，写入占用时由主键裁决竞争。状态迁移显式锁定订单行。锁顺序、读视图、同键竞争、1205/1213 和提交回执等完整时序由专题 03–07 展开，按 [源码索引](source-index.md) 追踪。 [建单隔离级别与锁](../../internal/repository/order_reservation.go#L46) · [订单锁](../../internal/repository/order_lifecycle.go#L69)
 - 已覆盖模块化单体的部署与事务取舍、数据库连接池分工、请求取消和后台收尾、重启前后的业务观察，以及对应的面试复述。本轮复核源码和现有测试断言，未运行测试。
 
 ## 面试项目介绍：一分钟版本

@@ -142,11 +142,9 @@ func (s *OrderReservation) applyOrderTransition(tx *gorm.DB, buyer, id uint64, t
 		if seat.ShowtimeID != order.ShowtimeID || (i > 0 && seats[i-1].SeatID >= seat.SeatID) {
 			return order, false, errors.New("订单明细场次或座位不一致")
 		}
-		if _, err := s.repo.LockSeat(tx, order.ShowtimeID, seat.SeatID); err != nil {
-			return order, false, fmt.Errorf("锁定订单库存 %d: %w", seat.SeatID, err)
-		}
 		ids = append(ids, seat.SeatID)
 	}
+	// 同单的占用修改必须先取得订单锁；其他建单只能插入未被占用的主键。
 	now, err := s.repo.Now(tx)
 	if err != nil {
 		return order, false, err
