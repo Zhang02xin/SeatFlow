@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Zhang02xin/SeatFlow/internal/service"
 )
 
 type latency struct{ Mean, P50, P95, P99 float64 }
@@ -27,6 +29,7 @@ type phase struct {
 	HTTP                                                       map[int]int
 	Errors                                                     map[string]int
 	Operations                                                 map[string]int
+	OperationHTTP                                              map[string]map[int]int
 	LatencyMS                                                  latency
 	OperationsMS                                               map[string]latency
 	BusinessConflicts, SystemErrors                            int
@@ -41,6 +44,9 @@ type phase struct {
 	PoolSamples, MySQLSamples, CPUSamples                      int
 	MySQLCPUMean, MySQLCPUPeak                                 float64
 	Audit                                                      auditResult
+	QueryCache                                                 map[string]service.QueryStats `json:",omitempty"`
+	Protection                                                 *protectionMetrics            `json:",omitempty"`
+	RateRejected, DBRejected                                   int
 }
 
 type requestEntry struct {
@@ -105,6 +111,7 @@ func (p *phase) summarize(w *workload) {
 	p.HTTP = make(map[int]int)
 	p.Errors = make(map[string]int)
 	p.Operations = make(map[string]int)
+	p.OperationHTTP = make(map[string]map[int]int)
 	p.OperationsMS = make(map[string]latency)
 	var all []time.Duration
 	times := make(map[string][]time.Duration)
@@ -112,6 +119,10 @@ func (p *phase) summarize(w *workload) {
 	for _, e := range w.requests {
 		p.HTTP[e.status]++
 		p.Operations[e.op]++
+		if p.OperationHTTP[e.op] == nil {
+			p.OperationHTTP[e.op] = make(map[int]int)
+		}
+		p.OperationHTTP[e.op][e.status]++
 		all = append(all, e.duration)
 		times[e.op] = append(times[e.op], e.duration)
 		if e.status >= 200 && e.status < 300 {
@@ -123,9 +134,14 @@ func (p *phase) summarize(w *workload) {
 		if e.code != "" {
 			p.Errors[e.code]++
 		}
-		if e.status == 409 && (e.code == "SEAT_UNAVAILABLE" || e.code == "ORDER_EXPIRED" || e.code == "ORDER_STATE_CONFLICT") {
+		switch {
+		case e.status == 429 && e.code == "RATE_LIMITED":
+			p.RateRejected++
+		case e.status == 503 && e.code == "DATABASE_OVERLOADED":
+			p.DBRejected++
+		case e.status == 409 && (e.code == "SEAT_UNAVAILABLE" || e.code == "ORDER_EXPIRED" || e.code == "ORDER_STATE_CONFLICT"):
 			p.BusinessConflicts++
-		} else if e.status < 200 || e.status >= 300 {
+		case e.status < 200 || e.status >= 300:
 			p.SystemErrors++
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/Zhang02xin/SeatFlow/internal/admission"
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
 	"github.com/Zhang02xin/SeatFlow/internal/service"
 )
@@ -20,10 +21,31 @@ type OrderExpiration struct {
 	orders *service.OrderReservation
 	cutoff time.Time
 	after  repository.ExpirationCandidate
+	gate   *admission.Gate
 }
 
 func NewOrderExpiration(repo *repository.OrderReservation, orders *service.OrderReservation) *OrderExpiration {
-	return &OrderExpiration{repo: repo, orders: orders}
+	return NewProtectedOrderExpiration(repo, orders, nil)
+}
+
+func NewProtectedOrderExpiration(repo *repository.OrderReservation, orders *service.OrderReservation, gate *admission.Gate) *OrderExpiration {
+	return &OrderExpiration{repo: repo, orders: orders, gate: gate}
+}
+
+func (w *OrderExpiration) candidates(ctx context.Context) ([]repository.ExpirationCandidate, error) {
+	release, err := w.gate.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if w.cutoff.IsZero() {
+		cutoff, err := w.repo.ScanTime(ctx)
+		if err != nil {
+			return nil, err
+		}
+		w.cutoff = cutoff
+	}
+	return w.repo.ExpirationCandidates(ctx, w.cutoff, w.after, expirationBatch)
 }
 
 func (w *OrderExpiration) Run(ctx context.Context) {
@@ -45,14 +67,7 @@ func (w *OrderExpiration) Run(ctx context.Context) {
 func (w *OrderExpiration) ScanOnce(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, expirationBudget)
 	defer cancel()
-	if w.cutoff.IsZero() {
-		cutoff, err := w.repo.ScanTime(ctx)
-		if err != nil {
-			return err
-		}
-		w.cutoff = cutoff
-	}
-	batch, err := w.repo.ExpirationCandidates(ctx, w.cutoff, w.after, expirationBatch)
+	batch, err := w.candidates(ctx)
 	if err != nil {
 		return err
 	}

@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/Zhang02xin/SeatFlow/internal/service"
 )
 
 type outcome struct {
@@ -48,7 +50,7 @@ func (h *harness) send(ctx context.Context, w *workload, op, method, path string
 	}
 	defer resp.Body.Close()
 	out.status = resp.StatusCode
-	needsJSON := out.status >= 400 || op == "create" || op == "replay" || op == "pay" || op == "cancel"
+	needsJSON := out.status >= 400 || key != "" || op == "pay" || op == "cancel"
 	if !needsJSON {
 		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 			out.status = 0
@@ -129,7 +131,43 @@ func (h *harness) sustainedRead(ctx context.Context, w *workload, users int, dur
 	return ctx.Err()
 }
 
-func (h *harness) mixed(ctx context.Context, w *workload, users int, duration time.Duration, show uint64, prefix string, payShows int) error {
+func (h *harness) hotRead(ctx context.Context, w *workload, users int, duration time.Duration) error {
+	deadline := time.Now().Add(duration)
+	var sequence atomic.Uint64
+	launch(users, func(_ int) {
+		for ctx.Err() == nil && time.Now().Before(deadline) {
+			op, path := "seatmap", "/api/v1/showtimes/1/seats"
+			switch sequence.Add(1) % 10 {
+			case 0:
+				op, path = "events", "/api/v1/events?limit=3"
+			case 1:
+				op, path = "showtimes", "/api/v1/events/1/showtimes"
+			}
+			h.send(ctx, w, op, http.MethodGet, path, 0, "", "")
+		}
+	})
+	return ctx.Err()
+}
+
+func (h *harness) queryStats(ctx context.Context) (map[string]service.QueryStats, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.base+"/internal/load/query-cache", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := h.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("读取查询指标: HTTP %d", resp.StatusCode)
+	}
+	var stats map[string]service.QueryStats
+	err = json.NewDecoder(resp.Body).Decode(&stats)
+	return stats, err
+}
+
+func (h *harness) mixed(ctx context.Context, w *workload, users int, duration time.Duration, show uint64, prefix string, payShows int, pace time.Duration) error {
 	deadline := time.Now().Add(duration)
 	var sequence, paySlot, spare atomic.Uint64
 	spare.Store(uint64(users))
@@ -137,7 +175,23 @@ func (h *harness) mixed(ctx context.Context, w *workload, users int, duration ti
 		recycleSlot := uint64(i)
 		buyer := uint64(10001 + i)
 		var lastID uint64
+		var turn <-chan time.Time
+		if pace > 0 {
+			ticker := time.NewTicker(pace)
+			defer ticker.Stop()
+			turn = ticker.C
+		}
 		for ctx.Err() == nil && time.Now().Before(deadline) {
+			if turn != nil {
+				select {
+				case <-ctx.Done():
+					return
+				case <-turn:
+				}
+				if !time.Now().Before(deadline) {
+					return
+				}
+			}
 			n := sequence.Add(1)
 			if n%6 == 5 && lastID != 0 {
 				h.send(ctx, w, "order_detail", "GET", fmt.Sprintf("/api/v1/orders/%d", lastID), buyer, "", "")
@@ -205,6 +259,12 @@ func (h *harness) runSuite(ctx context.Context, cfg options, f fixture) (*suiteR
 	env["app_max_open_connections"] = strconv.Itoa(cfg.MaxOpen)
 	env["app_max_idle_connections"] = strconv.Itoa(cfg.MaxIdle)
 	report := &suiteReport{Environment: env, Config: cfg, Fixture: f}
+	if cfg.HotRead {
+		return report, h.runHotRead(ctx, cfg, report)
+	}
+	if cfg.Protection {
+		return report, h.runProtection(ctx, cfg, report)
+	}
 	if cfg.Warmup > 0 {
 		log.Printf("预热 %s", cfg.Warmup)
 		if err := h.sustainedRead(ctx, new(workload), min(10, cfg.VUs[0]), cfg.Warmup); err != nil {
@@ -236,7 +296,7 @@ func (h *harness) runSuite(ctx context.Context, cfg options, f fixture) (*suiteR
 					case "read":
 						return h.sustainedRead(ctx, w, users, cfg.Duration)
 					case "mixed":
-						return h.mixed(ctx, w, users, cfg.Duration, baseShow+3, prefix, cfg.PayShows)
+						return h.mixed(ctx, w, users, cfg.Duration, baseShow+3, prefix, cfg.PayShows, 0)
 					}
 					launch(users, func(i int) {
 						if name == "soldout" && !claimed[i] {
@@ -289,6 +349,55 @@ func (h *harness) runSuite(ctx context.Context, cfg options, f fixture) (*suiteR
 	}
 	report.Final, err = h.audit(ctx, "", new(workload))
 	return report, err
+}
+
+func (h *harness) runHotRead(ctx context.Context, cfg options, report *suiteReport) error {
+	if cfg.Warmup > 0 {
+		if err := h.hotRead(ctx, new(workload), cfg.VUs[0], cfg.Warmup); err != nil {
+			return err
+		}
+	}
+	for round := 1; round <= cfg.Rounds; round++ {
+		for _, users := range cfg.VUs {
+			before, err := h.queryStats(ctx)
+			if err != nil {
+				return err
+			}
+			p, err := h.measurement(ctx, "hot_read", round, users, "", func(w *workload) error {
+				return h.hotRead(ctx, w, users, cfg.Duration)
+			})
+			if err != nil {
+				return err
+			}
+			after, err := h.queryStats(ctx)
+			if err != nil {
+				return err
+			}
+			p.QueryCache = make(map[string]service.QueryStats, len(after))
+			var hits, origins uint64
+			for name, end := range after {
+				start := before[name]
+				delta := service.QueryStats{
+					Hits: end.Hits - start.Hits, Misses: end.Misses - start.Misses,
+					NegativeHits: end.NegativeHits - start.NegativeHits, RedisErrors: end.RedisErrors - start.RedisErrors,
+					Bypasses: end.Bypasses - start.Bypasses, Coalesced: end.Coalesced - start.Coalesced,
+					OriginQueries: end.OriginQueries - start.OriginQueries, Rejected: end.Rejected - start.Rejected,
+				}
+				p.QueryCache[name] = delta
+				hits += delta.Hits
+				origins += delta.OriginQueries
+			}
+			report.Phases = append(report.Phases, p)
+			log.Printf("热点读 第 %d 轮并发 %d，成功 %d，缓存命中 %d，回源 %d，系统异常 %d", round, users, p.HTTP[200], hits, origins, p.SystemErrors)
+			if p.HTTP[200] == 0 || p.SystemErrors != 0 || (cfg.Redis && (hits == 0 || origins >= uint64(p.HTTP[200]))) ||
+				(!cfg.Redis && (hits != 0 || origins != uint64(p.HTTP[200]))) {
+				return fmt.Errorf("热点读未达到命中、回源及 HTTP 验收条件")
+			}
+		}
+	}
+	var err error
+	report.Final, err = h.audit(ctx, "", new(workload))
+	return err
 }
 
 type backlogPoint struct {

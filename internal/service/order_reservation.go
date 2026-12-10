@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zhang02xin/SeatFlow/internal/admission"
 	"github.com/Zhang02xin/SeatFlow/internal/model"
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
 	"gorm.io/gorm"
@@ -67,12 +68,23 @@ type ReservationItem struct {
 }
 
 type OrderReservation struct {
-	repo      *repository.OrderReservation
-	finishing sync.WaitGroup
+	repo           *repository.OrderReservation
+	budget         admission.Budget
+	finishing      sync.WaitGroup
+	terminalEvents bool
 }
 
 func NewOrderReservation(repo *repository.OrderReservation) *OrderReservation {
-	return &OrderReservation{repo: repo}
+	return NewProtectedOrderReservation(repo, admission.Budget{})
+}
+
+func NewProtectedOrderReservation(repo *repository.OrderReservation, budget admission.Budget) *OrderReservation {
+	return &OrderReservation{repo: repo, budget: budget}
+}
+
+// EnableTerminalEvents 只在初始化时调用，要求订单通知迁移已完成。
+func (s *OrderReservation) EnableTerminalEvents() {
+	s.terminalEvents = true
 }
 
 func (s *OrderReservation) Create(ctx context.Context, req ReservationRequest) (Reservation, bool, error) {
@@ -98,7 +110,7 @@ func (s *OrderReservation) Create(ctx context.Context, req ReservationRequest) (
 	}
 
 	for attempt := 1; attempt <= reservationAttempts; attempt++ {
-		tx, release, err := s.repo.Begin(ctx)
+		tx, release, err := s.repo.Begin(ctx, s.budget.Create)
 		if err != nil {
 			return Reservation{}, false, reservationFailure(err)
 		}
@@ -294,6 +306,11 @@ func (s *OrderReservation) writeReservation(tx *gorm.DB, req ReservationRequest,
 }
 
 func (s *OrderReservation) replay(ctx context.Context, buyerID uint64, key, hash []byte) (*Reservation, error) {
+	release, err := s.budget.Create.Acquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	order, err := s.repo.Find(ctx, buyerID, key)
 	if order == nil || err != nil {
 		return nil, err

@@ -9,15 +9,20 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/Zhang02xin/SeatFlow/internal/admission"
 	"github.com/Zhang02xin/SeatFlow/internal/config"
 	"github.com/Zhang02xin/SeatFlow/internal/handler"
+	"github.com/Zhang02xin/SeatFlow/internal/messaging"
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
 	"github.com/Zhang02xin/SeatFlow/internal/service"
+	"github.com/Zhang02xin/SeatFlow/internal/traffic"
 	"github.com/Zhang02xin/SeatFlow/internal/worker"
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
 
@@ -41,6 +46,9 @@ func run() error {
 	}
 	if cfg.MySQLInitSchema && cfg.MySQLDSN == "" {
 		return errors.New("MYSQL_INIT_SCHEMA=true 要求配置 MYSQL_DSN")
+	}
+	if cfg.Notifications && (!cfg.DevReservation || cfg.MySQLDSN == "" || cfg.MySQLInitSchema) {
+		return errors.New("SEATFLOW_NOTIFICATIONS=true 要求已迁移的 MySQL 库和开发订单模式，请执行 go run ./cmd/migrate")
 	}
 	var db *gorm.DB
 	if cfg.MySQLDSN != "" {
@@ -80,17 +88,77 @@ func run() error {
 	router := gin.New()
 	router.Use(gin.Recovery())
 	router.GET("/healthz", handler.Healthz)
-	handler.RegisterSeatQueries(router, service.NewSeatQuery(repository.NewSeatQuery(db)))
+	var cacheClient *redis.Client
+	if cfg.RedisAddr != "" {
+		host, port, splitErr := net.SplitHostPort(cfg.RedisAddr)
+		if splitErr != nil || host == "" || port == "" {
+			return errors.New("REDIS_ADDR 必须使用 host:port 格式")
+		}
+		cacheClient = newRedisClient(cfg, 30*time.Millisecond)
+		defer closeRedis(cacheClient)
+	}
+	var rateClient *redis.Client
+	if cfg.Traffic.Mode == "redis" {
+		rateClient = newRedisClient(cfg, 20*time.Millisecond)
+		defer closeRedis(rateClient)
+	}
+	limits := traffic.New(cfg.Traffic, rateClient)
+	budget := admission.Partition(cfg.MySQLMaxOpenConns, cfg.QueryMaxInFlight)
+	var notifications *repository.Notifications
+	var messages *messaging.Runtime
+	if cfg.Notifications {
+		check, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		err := repository.CheckNotificationSchema(check, db)
+		cancel()
+		if err != nil {
+			return err
+		}
+		var jobs *admission.Gate
+		budget, jobs = admission.PartitionNotifications(cfg.MySQLMaxOpenConns, cfg.QueryMaxInFlight)
+		notifications = repository.NewNotifications(db, budget.Read, jobs)
+		handler.RegisterNotifications(router, notifications, limits)
+		if len(cfg.KafkaBrokers) > 0 {
+			messages = messaging.New(messaging.Settings{Brokers: cfg.KafkaBrokers, Prefix: cfg.KafkaPrefix}, notifications)
+		}
+		if cfg.LoadMetrics {
+			router.GET("/internal/load/notifications", func(c *gin.Context) {
+				ctx, cancel := context.WithTimeout(c.Request.Context(), time.Second)
+				defer cancel()
+				var kafka messaging.Stats
+				if messages != nil {
+					kafka = messages.Stats()
+				}
+				outbox, err := notifications.Stats(ctx)
+				body := gin.H{"kafka": kafka, "jobs": jobs.Stats(), "outbox_available": err == nil}
+				if err == nil {
+					body["outbox"] = outbox
+				}
+				c.JSON(http.StatusOK, body)
+			})
+		}
+	}
+	queries := service.NewBudgetedSeatQuery(repository.NewSeatQuery(db), cacheClient, budget.Read)
+	defer queries.StopQueryCache()
+	handler.RegisterSeatQueries(router, queries, limits)
+	if host, _, _ := net.SplitHostPort(cfg.HTTPAddr); cfg.LoadMetrics && (host == "127.0.0.1" || host == "::1") {
+		router.GET("/internal/load/query-cache", func(c *gin.Context) { c.JSON(http.StatusOK, queries.QueryStats()) })
+		router.GET("/internal/load/traffic", func(c *gin.Context) {
+			c.JSON(http.StatusOK, gin.H{"limiter": limits.Stats(), "database": budget.Stats()})
+		})
+	}
 
 	var orders *service.OrderReservation
 	var expiration *worker.OrderExpiration
 	if cfg.DevReservation {
 		repo := repository.NewOrderReservation(db)
-		orders = service.NewOrderReservation(repo)
-		handler.RegisterOrderReservation(router, orders)
-		handler.RegisterOrderLifecycle(router, orders)
+		orders = service.NewProtectedOrderReservation(repo, budget)
+		if notifications != nil {
+			orders.EnableTerminalEvents()
+		}
+		handler.RegisterOrderReservation(router, orders, limits)
+		handler.RegisterOrderLifecycle(router, orders, limits)
 		if db != nil {
-			expiration = worker.NewOrderExpiration(repo, orders)
+			expiration = worker.NewProtectedOrderExpiration(repo, orders, budget.Worker)
 			if cfg.LoadMetrics {
 				pool, err := db.DB()
 				if err != nil {
@@ -102,10 +170,26 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return serve(ctx, cfg.HTTPAddr, router, expiration, orders)
+	return serve(ctx, cfg.HTTPAddr, router, expiration, orders, messages)
 }
 
-func serve(ctx context.Context, address string, router http.Handler, expiration *worker.OrderExpiration, orders *service.OrderReservation) error {
+func newRedisClient(cfg config.Config, timeout time.Duration) *redis.Client {
+	return redis.NewClient(&redis.Options{
+		Addr: cfg.RedisAddr, Password: cfg.RedisPassword, Protocol: 2,
+		MaxRetries: -1, DialerRetries: 1, DialTimeout: timeout,
+		ReadTimeout: timeout, WriteTimeout: timeout,
+		PoolSize: 32, MaxActiveConns: 64, PoolTimeout: timeout,
+		ContextTimeoutEnabled: true, DisableIdentity: true,
+	})
+}
+
+func closeRedis(client *redis.Client) {
+	if err := client.Close(); err != nil {
+		slog.Error("关闭 Redis 客户端失败", "error", err)
+	}
+}
+
+func serve(ctx context.Context, address string, router http.Handler, expiration *worker.OrderExpiration, orders *service.OrderReservation, messages *messaging.Runtime) error {
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		return fmt.Errorf("运行 HTTP 服务: %w", err)
@@ -120,13 +204,13 @@ func serve(ctx context.Context, address string, router http.Handler, expiration 
 	}
 	workerCtx, stopWorker := context.WithCancel(ctx)
 	defer stopWorker()
-	workerDone := make(chan struct{})
-	go func() {
-		defer close(workerDone)
-		if expiration != nil {
-			expiration.Run(workerCtx)
-		}
-	}()
+	var tasks sync.WaitGroup
+	if expiration != nil {
+		tasks.Go(func() { expiration.Run(workerCtx) })
+	}
+	if messages != nil {
+		tasks.Go(func() { messages.Run(workerCtx) })
+	}
 
 	slog.Info("启动 HTTP 服务", "addr", listener.Addr().String())
 	serverDone := make(chan error, 1)
@@ -143,7 +227,7 @@ func serve(ctx context.Context, address string, router http.Handler, expiration 
 	if shutdownErr := server.Shutdown(context.Background()); shutdownErr != nil {
 		err = errors.Join(err, shutdownErr)
 	}
-	<-workerDone
+	tasks.Wait()
 	if orders != nil {
 		orders.WaitForTransactions()
 	}

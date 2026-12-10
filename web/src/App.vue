@@ -11,7 +11,7 @@ import { buyerOptions } from './domain'
         <span class="brand-icon"><Ticket :size="20" :stroke-width="2.2" aria-hidden="true" /></span><span>SeatFlow</span>
       </RouterLink>
       <nav aria-label="主导航">
-        <RouterLink to="/">电影</RouterLink><RouterLink to="/orders">我的订单</RouterLink>
+        <RouterLink to="/">电影</RouterLink><RouterLink to="/orders">我的订单</RouterLink><RouterLink to="/notifications">通知</RouterLink>
       </nav>
       <label class="buyer-control">
         <span class="buyer-note">开发演示身份</span>

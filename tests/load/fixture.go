@@ -37,7 +37,11 @@ func seedCatalog(ctx context.Context, db *gorm.DB, cfg options) (fixture, error)
 	if err := db.Raw("SELECT UTC_TIMESTAMP(6)").Row().Scan(&now); err != nil {
 		return fixture{}, err
 	}
-	n := catalogShows + (fixedShowsPerWave+cfg.PayShows)*len(cfg.VUs)*cfg.Rounds + 1
+	waves := len(cfg.VUs) * cfg.Rounds
+	if cfg.Protection {
+		waves = 3
+	}
+	n := catalogShows + (fixedShowsPerWave+cfg.PayShows)*waves + 1
 	if err := db.Transaction(func(tx *gorm.DB) error {
 		events := []model.Event{}
 		for i, title := range []string{"星海交响夜", "城市爵士节", "剧场双幕", "山谷音乐会"} {

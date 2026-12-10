@@ -2,6 +2,10 @@
 
 SeatFlow 是一个基于 Go 的高并发票务与智能座位分配系统。当前已完成场次与座位查询、多座原子建单、模拟支付、取消、到期回收和影院购票演示。2.8 完成订单全生命周期锁粒度优化。 [2.8 设计与验收](docs/milestones/02.8-order-lock-granularity.md)
 
+## 开发路线
+
+3.3 已交付 Kafka、Transactional Outbox 和终态站内通知。后续完成多实例任务协调和监控，再通过综合压测及故障恢复验收封版。 [第三阶段路线与验收门槛](docs/milestones/03.0-architecture-evolution.md) · [3.2 验收](docs/milestones/03.2-traffic-admission.md)
+
 ## 技术栈
 
 - Go 1.26 或以上
@@ -41,6 +45,8 @@ docker compose --env-file .env -f deployments/compose.yaml ps
 ```
 
 MySQL 默认监听宿主机的 `127.0.0.1:3306`，使用名为 `seatflow` 的数据库和应用用户。可通过 `MYSQL_PORT` 调整宿主机端口。初始化账号和密码仅在数据卷首次初始化时生效。
+
+默认启动 MySQL。公开查询缓存通过同一 Compose 文件按需启用，宿主机无需安装 Redis。 [分阶段部署与验收](docs/milestones/03.0-architecture-evolution.md#compose-分阶段部署)
 
 如需在服务启动时验证数据库连接，可设置 `MYSQL_DSN`。将示例中的占位符换成刚设置的应用用户密码，端口与 `MYSQL_PORT` 保持一致。
 
@@ -85,11 +91,41 @@ curl -fsS 'http://127.0.0.1:8080/api/v1/showtimes/101'
 curl -fsS 'http://127.0.0.1:8080/api/v1/showtimes/101/seats'
 ```
 
-停止容器时执行以下命令。MySQL 数据保存在命名卷中。
+停止容器时执行以下命令。MySQL 数据保存在命名卷 `mysql_data` 中。保留现有卷，停机命令使用 `down`，省略 `-v`。
 
 ```sh
 docker compose --env-file .env -f deployments/compose.yaml down
 ```
+
+## 可选启用 Redis 查询缓存
+
+准备好 MySQL 和演示数据后，只拉取并启动 Redis。Redis 默认通过 `127.0.0.1:6379` 访问，端口可在 `.env` 中通过 `REDIS_PORT` 调整。
+
+```sh
+docker compose --env-file .env -f deployments/compose.yaml pull redis
+docker compose --env-file .env -f deployments/compose.yaml up -d --wait redis
+docker compose --env-file .env -f deployments/compose.yaml exec -T redis redis-cli ping
+```
+
+沿用 MySQL 启动环境并在运行 Go 服务前设置 `REDIS_ADDR=127.0.0.1:6379`。启动后对演出首屏或同一座位图连续请求两次。回环监听且设置 `SEATFLOW_LOAD_METRICS=true` 时，通过 `GET /internal/load/query-cache` 查看各类查询的命中、回源和拒绝。只停 Redis 可执行 `docker compose --env-file .env -f deployments/compose.yaml stop redis`，应用继续有界回源到 MySQL。整体停机时加 `--profile cache`，以便一并停止可选服务。 [配置与验收](docs/milestones/03.1-redis-query-cache.md)
+
+## 请求限流与数据库准入
+
+服务默认使用实例内限流。共用 Redis 额度时，为各实例设置相同的 `REDIS_ADDR`、`SEATFLOW_RATE_MODE=redis`、`SEATFLOW_RATE_NAMESPACE` 和限流参数，并按最大计划实例数设置 `SEATFLOW_RATE_INSTANCES`。例如 `SEATFLOW_RATE_CREATE_SHOW=900:120` 表示单场建单每秒补充 900 个令牌，突发容量为 120。设置 `SEATFLOW_RATE_MODE=off` 可用于压测对照，数据库准入仍然生效。
+
+Redis 继续复用 `cache` profile。共享限流超时或故障时按计划实例数降级为本地配额。回环监听且开启 `SEATFLOW_LOAD_METRICS=true` 时，可用 `GET /internal/load/traffic` 查看限流、Redis 延迟分桶及数据库名额。 [完整参数与实测](docs/milestones/03.2-traffic-admission.md)
+
+## 可选启用订单通知
+
+Kafka 通过现有 Compose 的 `events` profile 启用。应用使用已经初始化的 MySQL 库，先执行显式迁移。打开通知功能时继续沿用开发订单模式和回环监听。
+
+```sh
+go run ./cmd/migrate
+docker compose --env-file .env -f deployments/compose.yaml up -d --wait kafka
+SEATFLOW_DEV_RESERVATION=true SEATFLOW_NOTIFICATIONS=true KAFKA_BROKERS=127.0.0.1:19092 go run ./cmd/server
+```
+
+在演示页面的「通知」入口查看支付成功、取消或超时关闭结果。迁移前的历史终态沿用原订单历史。 [配置及恢复命令](docs/milestones/03.3-kafka-outbox.md)
 
 ## 本地电影院购票演示
 
@@ -155,3 +191,9 @@ npm run test:e2e
 - [第二阶段场次与座位查询](docs/milestones/02.3-seat-query.md)
 - [2.7 前端演示与验收](docs/milestones/02.7-frontend-demo.md)
 - [2.8 订单全生命周期锁粒度优化](docs/milestones/02.8-order-lock-granularity.md)
+- [3.0 总体架构演进与开发路线](docs/milestones/03.0-architecture-evolution.md)
+- [3.0 基础设施与异步边界决策](docs/decisions/0003-optional-infrastructure-and-async-boundary.md)
+- [3.1 Redis 缓存与热点查询验收](docs/milestones/03.1-redis-query-cache.md)
+- [3.2 限流与数据库过载保护](docs/milestones/03.2-traffic-admission.md)
+
+- [3.3 Kafka 与 Transactional Outbox 验收](docs/milestones/03.3-kafka-outbox.md)

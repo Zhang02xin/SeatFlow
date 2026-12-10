@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/Zhang02xin/SeatFlow/internal/traffic"
 )
 
 func TestMySQLPoolConfiguration(t *testing.T) {
@@ -44,5 +46,23 @@ func TestMySQLPoolConfiguration(t *testing.T) {
 				t.Fatalf("预期连接池 %d/%d，实际 %d/%d，错误 %v", tc.open, tc.idle, cfg.MySQLMaxOpenConns, cfg.MySQLMaxIdleConns, err)
 			}
 		})
+	}
+}
+
+func TestTrafficConfiguration(t *testing.T) {
+	t.Setenv("SEATFLOW_RATE_MODE", "redis")
+	t.Setenv("SEATFLOW_RATE_NAMESPACE", "seat-test_1")
+	t.Setenv("SEATFLOW_RATE_INSTANCES", "3")
+	t.Setenv("SEATFLOW_RATE_CREATE_SHOW", "25:80")
+	cfg, err := trafficConfig(true)
+	if err != nil || cfg.CreateShow != (traffic.Rule{Rate: 25, Burst: 80}) || cfg.Instances != 3 || cfg.Namespace != "seat-test_1" {
+		t.Fatalf("限流配置错误: %+v %v", cfg, err)
+	}
+	if _, err := trafficConfig(false); err == nil {
+		t.Fatal("Redis 模式缺少地址时应拒绝启动")
+	}
+	t.Setenv("SEATFLOW_RATE_CREATE_SHOW", "1:61")
+	if _, err := trafficConfig(true); err == nil {
+		t.Fatal("应拒绝补满时间超过 60 秒的规则")
 	}
 }

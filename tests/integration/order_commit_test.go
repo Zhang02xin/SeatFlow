@@ -7,10 +7,12 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"io"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Zhang02xin/SeatFlow/internal/admission"
 	mysqldriver "github.com/go-sql-driver/mysql"
 	gormmysql "gorm.io/driver/mysql"
 	"gorm.io/gorm"
@@ -69,8 +71,11 @@ func verifyOrderCommitBudget(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config)
 	t.Cleanup(func() { requireOK(t, pool.Close()) })
 	faultDB, err := gorm.Open(gormmysql.New(gormmysql.Config{Conn: pool}), &gorm.Config{})
 	requireOK(t, err)
-	base := reservationTestServer(t, faultDB)
-	defer close(releaseAck)
+	budget := admission.Partition(4, 1)
+	server, orders := protectedTrafficServer(t, faultDB, budget, nil)
+	base := server.URL
+	release := sync.OnceFunc(func() { close(releaseAck) })
+	defer release()
 
 	start := time.Now()
 	pending := asyncReservation(t, base, "501", "late-commit", reservationOne)
@@ -86,6 +91,10 @@ func verifyOrderCommitBudget(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config)
 	}
 	t.Logf("MySQL 已提交但回执仍阻塞，HTTP 在 %v 后返回 503 ORDER_RESULT_UNKNOWN", elapsed)
 	assertEqual(t, "未重跑已提交事务", int32(1), connector.attempts.Load())
+	assertEqual(t, "已响应未知但连接未归还时仍持有准入", 1, budget.Create.Stats().InUse)
+	expectReservation(t, submitReservation(t.Context(), base, "501", "late-commit", reservationOne), 503, "DATABASE_OVERLOADED")
+	release()
+	orders.WaitForTransactions()
 	expectReservation(t, submitReservation(t.Context(), base, "501", "late-commit", reservationOne), 200, "")
 	assertReservationTables(t, db, 1, 1, 1)
 }

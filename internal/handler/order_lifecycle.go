@@ -14,6 +14,7 @@ import (
 
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
 	"github.com/Zhang02xin/SeatFlow/internal/service"
+	"github.com/Zhang02xin/SeatFlow/internal/traffic"
 	"github.com/gin-gonic/gin"
 )
 
@@ -24,7 +25,8 @@ type orderPage struct {
 	NextCursor *string             `json:"next_cursor"`
 }
 
-func RegisterOrderLifecycle(router *gin.Engine, orders *service.OrderReservation) {
+func RegisterOrderLifecycle(router *gin.Engine, orders *service.OrderReservation, limiters ...*traffic.Limiter) {
+	limiter := routeLimiter(limiters)
 	api := router.Group("/api/v1/orders")
 	api.GET("", orderHandler(func(ctx context.Context, c *gin.Context, buyer uint64) (any, error) {
 		query, err := url.ParseQuery(c.Request.URL.RawQuery)
@@ -45,6 +47,9 @@ func RegisterOrderLifecycle(router *gin.Engine, orders *service.OrderReservation
 				return nil, err
 			}
 		}
+		if err := checkTraffic(ctx, limiter, traffic.ReadOrder, 0); err != nil {
+			return nil, err
+		}
 		items, more, err := orders.ListOrders(ctx, buyer, position, int(limit))
 		page := orderPage{Items: items}
 		if err == nil && more {
@@ -59,13 +64,16 @@ func RegisterOrderLifecycle(router *gin.Engine, orders *service.OrderReservation
 		if err != nil {
 			return nil, err
 		}
+		if err := checkTraffic(ctx, limiter, traffic.ReadOrder, 0); err != nil {
+			return nil, err
+		}
 		return orders.GetOrder(ctx, buyer, id)
 	}))
-	api.POST("/:order_id/pay", orderAction(orders.Pay))
-	api.POST("/:order_id/cancel", orderAction(orders.Cancel))
+	api.POST("/:order_id/pay", orderAction(orders.Pay, limiter, traffic.Pay))
+	api.POST("/:order_id/cancel", orderAction(orders.Cancel, limiter, traffic.Cancel))
 }
 
-func orderAction(action func(context.Context, uint64, uint64) (service.OrderState, error)) gin.HandlerFunc {
+func orderAction(action func(context.Context, uint64, uint64) (service.OrderState, error), limiter *traffic.Limiter, route traffic.Route) gin.HandlerFunc {
 	return orderHandler(func(ctx context.Context, c *gin.Context, buyer uint64) (any, error) {
 		id, err := reservationID(c.Param("order_id"))
 		if err != nil || c.Request.ContentLength > 0 {
@@ -84,6 +92,9 @@ func orderAction(action func(context.Context, uint64, uint64) (service.OrderStat
 				return nil, service.ErrInvalidReservation
 			}
 		}
+		if err := checkTraffic(ctx, limiter, route, 0); err != nil {
+			return nil, err
+		}
 		return action(ctx, buyer, id)
 	})
 }
@@ -98,6 +109,9 @@ func orderHandler(run func(context.Context, *gin.Context, uint64) (any, error)) 
 			return
 		}
 		result, err := run(ctx, c, buyer)
+		if writePressure(c, err) {
+			return
+		}
 		switch {
 		case err == nil:
 			c.JSON(http.StatusOK, result)

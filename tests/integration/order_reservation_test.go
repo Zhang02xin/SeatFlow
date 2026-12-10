@@ -21,6 +21,7 @@ import (
 	"github.com/Zhang02xin/SeatFlow/internal/model"
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
 	"github.com/Zhang02xin/SeatFlow/internal/service"
+	"github.com/Zhang02xin/SeatFlow/internal/traffic"
 	"github.com/gin-gonic/gin"
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
@@ -95,10 +96,10 @@ func reservationDBTime(t *testing.T, db *gorm.DB) time.Time {
 	return now.UTC()
 }
 
-func reservationTestServer(t *testing.T, db *gorm.DB) string {
+func reservationTestServer(t *testing.T, db *gorm.DB, limiters ...*traffic.Limiter) string {
 	t.Helper()
 	router := gin.New()
-	handler.RegisterOrderReservation(router, service.NewOrderReservation(repository.NewOrderReservation(db)))
+	handler.RegisterOrderReservation(router, service.NewOrderReservation(repository.NewOrderReservation(db)), limiters...)
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 	return server.URL
@@ -444,7 +445,10 @@ func assertReservationTables(t *testing.T, db *gorm.DB, orders, items, allocatio
 }
 
 func verifyOrderDeadlock(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {
-	base := reservationTestServer(t, db)
+	policy := traffic.DefaultConfig()
+	policy.Routes[traffic.Create] = traffic.Rule{Rate: 1, Burst: 1}
+	limiter := traffic.New(policy, nil)
+	base := reservationTestServer(t, db, limiter)
 	before := reservationEngineErrors(t, db, 1213)
 	holder := openReservationTransaction(t, db)
 	lockReservationSeat(t, holder, 702)
@@ -457,6 +461,7 @@ func verifyOrderDeadlock(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {
 	order := expectReservation(t, awaitReservation(t, pending), 201, "")
 	assertEqual(t, "MySQL 实际发生一次 1213", before+1, reservationEngineErrors(t, db, 1213))
 	assertEqual(t, "第一次临时订单 ID 已消耗", uint64(2), order.ID)
+	assertEqual(t, "内部重试只扣一次 HTTP 额度", uint64(1), limiter.Stats().Routes["create"].Allowed)
 	assertReservationTables(t, db, 1, 2, 2)
 }
 

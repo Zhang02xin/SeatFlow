@@ -43,15 +43,15 @@ const checkedAt = computed(() => map.value && new Intl.DateTimeFormat('zh-CN', {
 }).format(new Date(map.value.snapshot_at)))
 
 let queuedRefresh = false
-async function refresh(afterConflict = false) {
+async function refresh(freshRead = false) {
   if (controller.signal.aborted) return
   if (refreshing.value) {
-    queuedRefresh ||= afterConflict
+    queuedRefresh ||= freshRead
     return
   }
   refreshing.value = true
   try {
-    const fresh = await api.seats(id, controller.signal)
+    const fresh = await api.seats(id, controller.signal, freshRead)
     if (controller.signal.aborted) return
     map.value = fresh
     if (!groups.value.some(group => group.code === section.value)) section.value = groups.value[0]?.code ?? ''
@@ -67,7 +67,7 @@ async function refresh(afterConflict = false) {
     refreshing.value = false
     if (queuedRefresh) {
       queuedRefresh = false
-      void refresh()
+      void refresh(true)
     }
   }
 }
@@ -144,7 +144,7 @@ onUnmounted(() => { clearInterval(poll); controller.abort() })
       <section class="panel map-panel" aria-labelledby="map-heading">
         <div class="panel-heading">
           <div><h2 id="map-heading">影厅座位图</h2><p v-if="map">{{ availableCount }} 个可选座位<span v-if="checkedAt"> · 更新于 {{ checkedAt }}</span></p></div>
-          <button class="button outline compact" :disabled="refreshing" @click="refresh()"><RefreshCw :size="15" /> {{ refreshing ? '刷新中' : '刷新座位' }}</button>
+          <button class="button outline compact" :disabled="refreshing" @click="refresh(true)"><RefreshCw :size="15" /> {{ refreshing ? '刷新中' : '刷新座位' }}</button>
         </div>
         <div v-if="issue" class="notice error" role="alert">{{ issue }}</div>
         <p v-if="!map && refreshing" class="notice" role="status">正在加载座位图…</p>

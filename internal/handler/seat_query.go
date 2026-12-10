@@ -1,24 +1,35 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
 	"github.com/Zhang02xin/SeatFlow/internal/service"
+	"github.com/Zhang02xin/SeatFlow/internal/traffic"
 	"github.com/gin-gonic/gin"
 )
 
 type seatQueryHandler struct {
 	queries *service.SeatQuery
+	limiter *traffic.Limiter
 }
 
-func RegisterSeatQueries(router *gin.Engine, queries *service.SeatQuery) {
-	h := seatQueryHandler{queries: queries}
+func RegisterSeatQueries(router *gin.Engine, queries *service.SeatQuery, limiters ...*traffic.Limiter) {
+	h := seatQueryHandler{queries: queries, limiter: routeLimiter(limiters)}
 	api := router.Group("/api/v1")
+	api.Use(func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+		defer cancel()
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
 	api.GET("/events", h.events)
 	api.GET("/events/:id/showtimes", h.showtimes)
 	api.GET("/showtimes/:id", h.showtime)
@@ -53,6 +64,9 @@ func (h seatQueryHandler) events(c *gin.Context) {
 			return
 		}
 	}
+	if writePressure(c, checkTraffic(c.Request.Context(), h.limiter, traffic.Catalog, 0)) {
+		return
+	}
 	result, err := h.queries.Events(c.Request.Context(), afterID, int(limit))
 	writeResult(c, result, err)
 }
@@ -60,6 +74,9 @@ func (h seatQueryHandler) events(c *gin.Context) {
 func (h seatQueryHandler) showtimes(c *gin.Context) {
 	id, ok := pathID(c)
 	if ok {
+		if writePressure(c, checkTraffic(c.Request.Context(), h.limiter, traffic.Catalog, 0)) {
+			return
+		}
 		result, err := h.queries.Showtimes(c.Request.Context(), id)
 		writeResult(c, result, err)
 	}
@@ -68,6 +85,9 @@ func (h seatQueryHandler) showtimes(c *gin.Context) {
 func (h seatQueryHandler) showtime(c *gin.Context) {
 	id, ok := pathID(c)
 	if ok {
+		if writePressure(c, checkTraffic(c.Request.Context(), h.limiter, traffic.Catalog, 0)) {
+			return
+		}
 		result, err := h.queries.Showtime(c.Request.Context(), id)
 		writeResult(c, result, err)
 	}
@@ -76,6 +96,19 @@ func (h seatQueryHandler) showtime(c *gin.Context) {
 func (h seatQueryHandler) seats(c *gin.Context) {
 	id, ok := pathID(c)
 	if ok {
+		c.Header("Cache-Control", "no-store")
+		if writePressure(c, checkTraffic(c.Request.Context(), h.limiter, traffic.SeatMap, id)) {
+			return
+		}
+		for _, value := range c.Request.Header.Values("Cache-Control") {
+			for directive := range strings.SplitSeq(value, ",") {
+				if strings.EqualFold(strings.TrimSpace(directive), "no-cache") {
+					result, err := h.queries.FreshSeats(c.Request.Context(), id)
+					writeResult(c, result, err)
+					return
+				}
+			}
+		}
 		result, err := h.queries.Seats(c.Request.Context(), id)
 		writeResult(c, result, err)
 	}
@@ -91,6 +124,9 @@ func pathID(c *gin.Context) (uint64, bool) {
 }
 
 func writeResult(c *gin.Context, result any, err error) {
+	if writePressure(c, err) {
+		return
+	}
 	switch {
 	case err == nil:
 		c.JSON(http.StatusOK, result)

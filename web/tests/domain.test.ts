@@ -38,6 +38,7 @@ test('原请求按购票人和场次隔离，新请求不会被旧回执清理',
   assert.equal(readIntent(storage, original.buyer, original.showtime)?.key, 'request-2')
   assert.equal(canRetryReservation(new ApiError(0, 'TIMEOUT', '')), true)
   assert.equal(canRetryReservation(new ApiError(503, 'ORDER_RESULT_UNKNOWN', '')), true)
+  assert.equal(canRetryReservation(new ApiError(429, 'RATE_LIMITED', '')), true)
   assert.match(errorText(new ApiError(503, 'ORDER_RESULT_UNKNOWN', '')), /503 · ORDER_RESULT_UNKNOWN/)
   assert.equal(canRetryReservation(new ApiError(409, 'SEAT_UNAVAILABLE', '')), false)
 })

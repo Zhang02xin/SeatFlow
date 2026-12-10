@@ -75,7 +75,8 @@ type SeatMap struct {
 }
 
 type SeatQuery struct {
-	repo *repository.SeatQuery
+	repo  *repository.SeatQuery
+	cache *queryCache
 }
 
 func NewSeatQuery(repo *repository.SeatQuery) *SeatQuery {
@@ -83,6 +84,17 @@ func NewSeatQuery(repo *repository.SeatQuery) *SeatQuery {
 }
 
 func (s *SeatQuery) Events(ctx context.Context, afterID uint64, limit int) (EventPage, error) {
+	load := func(ctx context.Context) (EventPage, time.Duration, error) {
+		value, err := s.loadEvents(ctx, afterID, limit)
+		return value, ttlWithJitter(catalogTTL), err
+	}
+	if s.cache == nil || afterID != 0 || (limit != 20 && limit != 3) {
+		return directQuery(ctx, s.cache, eventCache, load)
+	}
+	return cachedQuery(ctx, s.cache, &s.cache.events, eventCache, fmt.Sprintf("sf:v1:catalog:events:first:%d", limit), load)
+}
+
+func (s *SeatQuery) loadEvents(ctx context.Context, afterID uint64, limit int) (EventPage, error) {
 	rows, err := s.repo.Events(ctx, afterID, limit+1)
 	if err != nil {
 		return EventPage{}, err
@@ -100,6 +112,18 @@ func (s *SeatQuery) Events(ctx context.Context, afterID uint64, limit int) (Even
 }
 
 func (s *SeatQuery) Showtimes(ctx context.Context, eventID uint64) (ShowtimeList, error) {
+	load := func(ctx context.Context) (ShowtimeList, time.Duration, error) {
+		value, err := s.loadShowtimes(ctx, eventID)
+		return value, ttlWithJitter(catalogTTL), err
+	}
+	if s.cache == nil {
+		return directQuery(ctx, nil, showtimeListCache, load)
+	}
+	return cachedQuery(ctx, s.cache, &s.cache.showtimes, showtimeListCache,
+		fmt.Sprintf("sf:v1:catalog:event:%d:showtimes", eventID), load)
+}
+
+func (s *SeatQuery) loadShowtimes(ctx context.Context, eventID uint64) (ShowtimeList, error) {
 	rows, err := s.repo.Showtimes(ctx, eventID)
 	if err != nil {
 		return ShowtimeList{}, err
@@ -124,6 +148,13 @@ func (s *SeatQuery) Showtimes(ctx context.Context, eventID uint64) (ShowtimeList
 }
 
 func (s *SeatQuery) Showtime(ctx context.Context, showtimeID uint64) (ShowtimeDetail, error) {
+	return directQuery(ctx, s.cache, showtimeDetailQuery, func(ctx context.Context) (ShowtimeDetail, time.Duration, error) {
+		value, err := s.loadShowtime(ctx, showtimeID)
+		return value, 0, err
+	})
+}
+
+func (s *SeatQuery) loadShowtime(ctx context.Context, showtimeID uint64) (ShowtimeDetail, error) {
 	row, err := s.repo.Showtime(ctx, showtimeID)
 	if err != nil {
 		return ShowtimeDetail{}, err
@@ -140,12 +171,25 @@ func (s *SeatQuery) Showtime(ctx context.Context, showtimeID uint64) (ShowtimeDe
 }
 
 func (s *SeatQuery) Seats(ctx context.Context, showtimeID uint64) (SeatMap, error) {
+	if s.cache == nil {
+		return s.FreshSeats(ctx, showtimeID)
+	}
+	return cachedQuery(ctx, s.cache, &s.cache.seats, seatMapCache, fmt.Sprintf("sf:v1:seatmap:%d", showtimeID),
+		func(ctx context.Context) (SeatMap, time.Duration, error) { return s.loadSeats(ctx, showtimeID) })
+}
+
+func (s *SeatQuery) FreshSeats(ctx context.Context, showtimeID uint64) (SeatMap, error) {
+	return directQuery(ctx, s.cache, seatMapCache,
+		func(ctx context.Context) (SeatMap, time.Duration, error) { return s.loadSeats(ctx, showtimeID) })
+}
+
+func (s *SeatQuery) loadSeats(ctx context.Context, showtimeID uint64) (SeatMap, time.Duration, error) {
 	rows, err := s.repo.Seats(ctx, showtimeID)
 	if err != nil {
-		return SeatMap{}, err
+		return SeatMap{}, 0, err
 	}
 	if len(rows) == 0 {
-		return SeatMap{}, ErrShowtimeNotFound
+		return SeatMap{}, 0, ErrShowtimeNotFound
 	}
 	first := rows[0]
 	result := SeatMap{
@@ -159,11 +203,11 @@ func (s *SeatQuery) Seats(ctx context.Context, showtimeID uint64) (SeatMap, erro
 		}
 		if row.SaleEnabled == nil || row.PriceMinor == nil || row.SectionCode == nil || row.RowCode == nil ||
 			row.SeatLabel == nil || row.SegmentNo == nil || row.PositionInSegment == nil {
-			return SeatMap{}, fmt.Errorf("场次 %d 座位 %d 的库存或布局不完整", showtimeID, *row.SeatID)
+			return SeatMap{}, 0, fmt.Errorf("场次 %d 座位 %d 的库存或布局不完整", showtimeID, *row.SeatID)
 		}
 		status, err := seatStatus(*row.SaleEnabled, row.HasAllocation, row.OrderStatus)
 		if err != nil {
-			return SeatMap{}, fmt.Errorf("场次 %d 座位 %d: %w", showtimeID, *row.SeatID, err)
+			return SeatMap{}, 0, fmt.Errorf("场次 %d 座位 %d: %w", showtimeID, *row.SeatID, err)
 		}
 		result.Seats = append(result.Seats, Seat{
 			ID: *row.SeatID, SectionCode: *row.SectionCode, RowCode: *row.RowCode, Label: *row.SeatLabel,
@@ -171,7 +215,20 @@ func (s *SeatQuery) Seats(ctx context.Context, showtimeID uint64) (SeatMap, erro
 			Status: status, Selectable: status == "AVAILABLE" && result.SaleOpen,
 		})
 	}
-	return result, nil
+	return result, seatTTL(first.ShowtimeStatus, first.SalesOpenAt, first.SalesCloseAt, first.ObservedAt), nil
+}
+
+func seatTTL(status string, opens, closes, observed time.Time) time.Duration {
+	ttl := ttlWithJitter(seatMapTTL)
+	if status == "ON_SALE" {
+		if observed.Before(opens) {
+			return min(ttl, opens.Sub(observed))
+		}
+		if observed.Before(closes) {
+			return min(ttl, closes.Sub(observed))
+		}
+	}
+	return ttl
 }
 
 func saleOpen(status string, openAt, closeAt, observedAt time.Time) bool {

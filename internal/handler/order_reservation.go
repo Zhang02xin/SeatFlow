@@ -14,6 +14,7 @@ import (
 
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
 	"github.com/Zhang02xin/SeatFlow/internal/service"
+	"github.com/Zhang02xin/SeatFlow/internal/traffic"
 	"github.com/gin-gonic/gin"
 )
 
@@ -21,7 +22,8 @@ const maxReservationBody = 4 * 1024
 
 var reservationKey = regexp.MustCompile("^[A-Za-z0-9_-]{1,64}$")
 
-func RegisterOrderReservation(router *gin.Engine, reservation *service.OrderReservation) {
+func RegisterOrderReservation(router *gin.Engine, reservation *service.OrderReservation, limiters ...*traffic.Limiter) {
+	limiter := routeLimiter(limiters)
 	router.POST("/api/v1/orders", func(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), service.ReservationBudget)
 		defer cancel()
@@ -44,7 +46,13 @@ func RegisterOrderReservation(router *gin.Engine, reservation *service.OrderRese
 			writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 			return
 		}
+		if writePressure(c, checkTraffic(ctx, limiter, traffic.Create, req.ShowtimeID)) {
+			return
+		}
 		order, created, err := reservation.Create(ctx, req)
+		if writePressure(c, err) {
+			return
+		}
 		switch {
 		case err == nil && created:
 			c.JSON(http.StatusCreated, order)

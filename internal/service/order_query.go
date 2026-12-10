@@ -36,6 +36,11 @@ func (s *OrderReservation) ListOrders(ctx context.Context, buyer uint64, after r
 	if buyer == 0 || limit < 1 || limit > 50 {
 		return nil, false, ErrInvalidReservation
 	}
+	release, err := s.budget.Read.Acquire(ctx)
+	if err != nil {
+		return nil, false, orderReadError(err)
+	}
+	defer release()
 	rows, err := s.repo.OrderList(ctx, buyer, after, limit+1)
 	if err != nil {
 		return nil, false, orderReadError(err)
@@ -52,6 +57,11 @@ func (s *OrderReservation) GetOrder(ctx context.Context, buyer, id uint64) (Orde
 	if buyer == 0 || id == 0 {
 		return OrderView{}, ErrInvalidReservation
 	}
+	release, err := s.budget.Read.Acquire(ctx)
+	if err != nil {
+		return OrderView{}, orderReadError(err)
+	}
+	defer release()
 	row, err := s.repo.OrderDetail(ctx, buyer, id)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return OrderView{}, ErrOrderNotFound

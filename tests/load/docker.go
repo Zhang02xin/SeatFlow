@@ -6,17 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const mysqlImage = "mysql:8.4"
 
-func run(ctx context.Context) (runErr error) {
+func run(ctx context.Context, cfg options) (runErr error) {
 	build, err := os.MkdirTemp("", "seatflow-load-build-")
 	if err != nil {
 		return err
@@ -42,6 +44,44 @@ func run(ctx context.Context) (runErr error) {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, cleanupDocker("stop", database)) }()
+	if cfg.Redis || cfg.Notifications {
+		infraEnv := append(env, "REDIS_PORT=0")
+		compose := []string{"compose", "-p", name, "-f", "deployments/compose.yaml", "--profile", "cache", "--profile", "events"}
+		var services []string
+		if cfg.Redis {
+			services = append(services, "redis")
+		}
+		if cfg.Notifications {
+			services = append(services, "kafka")
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				return err
+			}
+			infraEnv = append(infraEnv, "KAFKA_PORT="+strconv.Itoa(listener.Addr().(*net.TCPAddr).Port))
+			if err := listener.Close(); err != nil {
+				return err
+			}
+		}
+		defer func() {
+			cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			// 项目名称为本轮随机生成，数据卷属于隔离压测。
+			_, err := command(cleanup, infraEnv, "docker", append(compose, "down", "--volumes")...)
+			runErr = errors.Join(runErr, err)
+		}()
+		if _, err := command(ctx, infraEnv, "docker", append(append(compose, "up", "-d", "--wait"), services...)...); err != nil {
+			return err
+		}
+		for _, service := range services {
+			id, err := command(ctx, infraEnv, "docker", append(compose, "ps", "-q", service)...)
+			if err != nil {
+				return err
+			}
+			if _, err := command(ctx, nil, "docker", "network", "connect", "--alias", service, network, id); err != nil {
+				return err
+			}
+		}
+	}
 	args := []string{"create", "--name", name + "-client", "--network", network, "--env", "SEATFLOW_LOAD_CHILD=1",
 		"--env", "MYSQL_ROOT_PASSWORD", "--env", "MYSQL_PASSWORD", "--entrypoint", "/load", mysqlImage}
 	client, err := command(ctx, env, "docker", append(args, os.Args[1:]...)...)

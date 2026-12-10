@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/Zhang02xin/SeatFlow/internal/repository"
 )
 
 type auditResult struct {
 	OrderCount, ItemCount, AllocationCount                                          int
 	DuplicateSeats, DuplicateKeys, WrongHolds, WrongItems, WrongTotal, InvalidOwner int
 	KeysChecked, Confirmed, Paid, Cancelled, Unknown, UnknownPersisted, Mismatches  int
+	Notifications                                                                   *repository.NotificationAudit `json:",omitempty"`
 }
 
 func (h *harness) audit(ctx context.Context, prefix string, w *workload) (auditResult, error) {
@@ -56,6 +59,16 @@ func (h *harness) audit(ctx context.Context, prefix string, w *workload) (auditR
 	if len(w.creates) > 0 {
 		if err := auditRequests(ctx, tx, prefix, w, &result); err != nil {
 			return result, err
+		}
+	}
+	if !h.notificationsSince.IsZero() {
+		notifications, err := repository.AuditNotifications(ctx, tx, h.notificationsSince)
+		result.Notifications = &notifications
+		if err != nil {
+			return result, err
+		}
+		if notifications.MissingDurable+notifications.OutboxMismatch+notifications.NotificationMismatch != 0 {
+			return result, fmt.Errorf("通知一致性检查失败: %+v", notifications)
 		}
 	}
 	if result.DuplicateSeats+result.DuplicateKeys+result.WrongHolds+result.WrongItems+result.WrongTotal+result.InvalidOwner+result.Mismatches != 0 {

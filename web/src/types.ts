@@ -26,3 +26,14 @@ export type Reservation = {
   id: ID; showtime_id: ID; status: OrderStatus; seat_count: number; total_minor: Minor
   currency: string; created_at: string; expires_at: string; items: Item[]
 }
+
+export interface NotificationPage {
+  items: {
+    id: ID
+    event_id: string
+    order_id: ID
+    status: 'PAID' | 'CANCELLED' | 'EXPIRED'
+    occurred_at: string
+  }[]
+  next_before_id: ID | null
+}

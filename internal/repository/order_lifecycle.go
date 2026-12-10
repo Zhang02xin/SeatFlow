@@ -67,7 +67,7 @@ func (r *OrderReservation) OrderItems(ctx context.Context, ids []uint64) ([]mode
 }
 
 func (r *OrderReservation) LifecycleOrder(db *gorm.DB, id, buyer uint64, lock bool) (model.Order, error) {
-	query := "SELECT " + orderColumns + " FROM orders WHERE id = ?"
+	query := "SELECT buyer_id, " + orderColumns + " FROM orders WHERE id = ?"
 	args := []any{id}
 	if buyer != 0 {
 		query += " AND buyer_id = ?"

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/Zhang02xin/SeatFlow/internal/admission"
 	"github.com/Zhang02xin/SeatFlow/internal/model"
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
 	"gorm.io/gorm"
@@ -60,12 +61,14 @@ func (s *OrderReservation) Expire(ctx context.Context, id uint64) (bool, error) 
 
 func (s *OrderReservation) transitionOrder(ctx context.Context, buyer, id uint64, target string) (model.Order, bool, error) {
 	finish := s.finishReservationTx
+	gate := s.budget.Action
 	if target == expired {
+		gate = s.budget.Worker
 		// 等待驱动结束事务，确保 Worker 退出前没有剩余写操作。
 		finish = func(_ context.Context, end func() error) (error, bool) { return end(), true }
 	}
 	for attempt := 1; attempt <= reservationAttempts; attempt++ {
-		tx, release, err := s.repo.Begin(ctx)
+		tx, release, err := s.repo.Begin(ctx, gate)
 		if err != nil {
 			return model.Order{}, false, orderTransitionError(err)
 		}
@@ -91,7 +94,7 @@ func (s *OrderReservation) transitionOrder(ctx context.Context, buyer, id uint64
 			}
 			slog.WarnContext(ctx, "订单状态提交回执异常", "order_id", id, "target", target,
 				"attempt", attempt, "mysql_error", repository.ReservationMySQLNumber(err))
-			return s.resolveOrderTransition(ctx, buyer, id, target)
+			return s.resolveOrderTransition(ctx, buyer, id, target, gate)
 		}
 
 		startedFinish = true
@@ -179,6 +182,11 @@ func (s *OrderReservation) applyOrderTransition(tx *gorm.DB, buyer, id uint64, t
 	if updated != 1 {
 		return order, false, fmt.Errorf("订单状态更新影响 %d 行，预期 1 行", updated)
 	}
+	if s.terminalEvents {
+		if err := repository.AppendTerminalEvent(tx, order, target, now); err != nil {
+			return order, false, err
+		}
+	}
 	order.Status = target
 	if target == paid {
 		order.PaidAt = &now
@@ -188,8 +196,9 @@ func (s *OrderReservation) applyOrderTransition(tx *gorm.DB, buyer, id uint64, t
 	return order, true, nil
 }
 
-func (s *OrderReservation) resolveOrderTransition(ctx context.Context, buyer, id uint64, target string) (model.Order, bool, error) {
-	if ctx.Err() == nil {
+func (s *OrderReservation) resolveOrderTransition(ctx context.Context, buyer, id uint64, target string, gate *admission.Gate) (model.Order, bool, error) {
+	if release, err := gate.Acquire(ctx); err == nil {
+		defer release()
 		order, err := s.repo.CommittedOrder(ctx, id, buyer)
 		if err == nil && order.Status != pendingPayment {
 			return order, order.Status == target, terminalOrderResult(order.Status, target)

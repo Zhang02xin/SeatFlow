@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zhang02xin/SeatFlow/internal/admission"
 	"github.com/Zhang02xin/SeatFlow/internal/model"
 	mysqldriver "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
@@ -43,7 +44,7 @@ func (r *OrderReservation) Items(ctx context.Context, orderID uint64) ([]model.O
 	return items, err
 }
 
-func (r *OrderReservation) Begin(ctx context.Context) (*gorm.DB, func(), error) {
+func (r *OrderReservation) Begin(ctx context.Context, gate *admission.Gate) (*gorm.DB, func(), error) {
 	if r.db == nil {
 		return nil, nil, ErrDatabaseUnavailable
 	}
@@ -51,13 +52,28 @@ func (r *OrderReservation) Begin(ctx context.Context) (*gorm.DB, func(), error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	conn, err := pool.Conn(ctx)
+	permit, err := gate.Acquire(ctx)
 	if err != nil {
+		return nil, nil, err
+	}
+	borrow := ctx
+	if gate != nil {
+		var cancel context.CancelFunc
+		borrow, cancel = context.WithTimeout(ctx, 100*time.Millisecond)
+		defer cancel()
+	}
+	conn, err := pool.Conn(borrow)
+	if err != nil {
+		permit()
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			return nil, nil, admission.ErrBusy
+		}
 		return nil, nil, err
 	}
 	release := func() {
 		// Close 等待该连接上的事务结束，包括 database/sql 发起的自动回滚。
 		_ = conn.Close()
+		permit()
 	}
 	db := r.db.WithContext(ctx)
 	db.Statement.ConnPool = conn

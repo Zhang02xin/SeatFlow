@@ -36,6 +36,11 @@ type options struct {
 	MaxOpen, MaxIdle int
 	PayShows         int
 	MixedOnly        bool
+	HotRead          bool
+	Redis            bool
+	Protection       bool
+	RateMode         string
+	Notifications    bool
 }
 
 func main() {
@@ -52,6 +57,11 @@ func main() {
 	flag.IntVar(&cfg.MaxIdle, "max-idle", 2, "服务最大空闲数据库连接数")
 	flag.IntVar(&cfg.PayShows, "pay-shows", 8, "每个混合场景的支付库存场次数，长测按需增大")
 	flag.BoolVar(&cfg.MixedOnly, "mixed-only", false, "仅测持续混合流量")
+	flag.BoolVar(&cfg.HotRead, "hot-read", false, "仅测热点公开读，复用 SQL 审计")
+	flag.BoolVar(&cfg.Redis, "redis", false, "启动隔离 Redis 并启用查询缓存")
+	flag.BoolVar(&cfg.Protection, "protection", false, "测量正常混合、突发抢座及 Redis 超时降级")
+	flag.StringVar(&cfg.RateMode, "rate-mode", "off", "业务限流 off、local 或 redis")
+	flag.BoolVar(&cfg.Notifications, "notifications", false, "启用真实 Kafka 并审计订单终态通知")
 	flag.Parse()
 	for _, value := range strings.Split(*concurrency, ",") {
 		n, err := strconv.Atoi(value)
@@ -60,16 +70,20 @@ func main() {
 		}
 		cfg.VUs = append(cfg.VUs, n)
 	}
-	if cfg.Rounds < 1 || cfg.Rounds*len(cfg.VUs) > 20 || cfg.Duration <= 0 || cfg.Warmup < 0 || cfg.History < 0 || cfg.Expire < 0 || cfg.Expire > 600 ||
+	if (cfg.HotRead && cfg.MixedOnly) || cfg.Rounds < 1 || cfg.Rounds*len(cfg.VUs) > 20 || cfg.Duration <= 0 || cfg.Warmup < 0 || cfg.History < 0 || cfg.Expire < 0 || cfg.Expire > 600 ||
 		cfg.MaxOpen < 0 || cfg.MaxIdle < 0 || (cfg.MaxOpen > 0 && cfg.MaxIdle > cfg.MaxOpen) || cfg.PayShows < 1 || cfg.PayShows > 100 {
 		log.Fatal("参数超出范围，参见 -h")
+	}
+	if (cfg.Protection && (cfg.MixedOnly || cfg.HotRead || cfg.Rounds != 1 || len(cfg.VUs) != 1)) ||
+		(cfg.RateMode != "off" && cfg.RateMode != "local" && (cfg.RateMode != "redis" || !cfg.Redis)) {
+		log.Fatal("限流模式或保护场景参数无效，参见 -h")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	var err error
 	if os.Getenv("SEATFLOW_LOAD_CHILD") == "1" {
 		err = runInside(ctx, cfg)
 	} else {
-		err = run(ctx)
+		err = run(ctx, cfg)
 	}
 	stop()
 	if err != nil {
@@ -78,12 +92,13 @@ func main() {
 }
 
 type harness struct {
-	client  *http.Client
-	db      *sql.DB
-	longDB  *sql.DB
-	seed    *gorm.DB
-	base    string
-	logfile string
+	client             *http.Client
+	db                 *sql.DB
+	longDB             *sql.DB
+	seed               *gorm.DB
+	base               string
+	logfile            string
+	notificationsSince time.Time
 }
 
 func runInside(ctx context.Context, cfg options) (runErr error) {
@@ -131,6 +146,15 @@ func runInside(ctx context.Context, cfg options) (runErr error) {
 	if err != nil {
 		return err
 	}
+	var notificationSince time.Time
+	if cfg.Notifications {
+		if err := repository.MigrateNotifications(ctx, db); err != nil {
+			return err
+		}
+		if err := seedAdmin.QueryRowContext(ctx, "SELECT UTC_TIMESTAMP(6)").Scan(&notificationSince); err != nil {
+			return err
+		}
+	}
 
 	app := root.Clone()
 	app.User, app.Passwd = "seatflow_load", appPassword
@@ -142,9 +166,17 @@ func runInside(ctx context.Context, cfg options) (runErr error) {
 	}
 	defer file.Close()
 	server := exec.Command("/server")
+	redisAddr := ""
+	if cfg.Redis {
+		redisAddr = "redis:6379"
+	}
 	server.Env = append(os.Environ(), "HTTP_ADDR=127.0.0.1:0", "GIN_MODE=release", "MYSQL_DSN="+app.FormatDSN(),
 		"SEATFLOW_DEV_RESERVATION=true", "MYSQL_INIT_SCHEMA=false", "SEATFLOW_LOAD_METRICS=true",
-		"MYSQL_MAX_OPEN_CONNS="+strconv.Itoa(cfg.MaxOpen), "MYSQL_MAX_IDLE_CONNS="+strconv.Itoa(cfg.MaxIdle))
+		"MYSQL_MAX_OPEN_CONNS="+strconv.Itoa(cfg.MaxOpen), "MYSQL_MAX_IDLE_CONNS="+strconv.Itoa(cfg.MaxIdle), "REDIS_ADDR="+redisAddr,
+		"SEATFLOW_RATE_MODE="+cfg.RateMode, "SEATFLOW_NOTIFICATIONS="+strconv.FormatBool(cfg.Notifications))
+	if cfg.Notifications {
+		server.Env = append(server.Env, "KAFKA_BROKERS=kafka:9092", "KAFKA_TOPIC_PREFIX=seatflow-load")
+	}
 	server.Stdout, server.Stderr = file, file
 	if err := server.Start(); err != nil {
 		return err
@@ -171,7 +203,8 @@ func runInside(ctx context.Context, cfg options) (runErr error) {
 	}()
 	transport := &http.Transport{MaxIdleConns: 500, MaxIdleConnsPerHost: 500, IdleConnTimeout: 45 * time.Second}
 	defer transport.CloseIdleConnections()
-	h := &harness{db: monitor, longDB: audits, seed: db, client: &http.Client{Transport: transport, Timeout: 8 * time.Second}, logfile: serverLog}
+	h := &harness{db: monitor, longDB: audits, seed: db, client: &http.Client{Transport: transport, Timeout: 8 * time.Second}, logfile: serverLog,
+		notificationsSince: notificationSince}
 	if err := until(ctx, 10*time.Second, func(c context.Context) (bool, error) {
 		data, err := os.ReadFile(serverLog)
 		if err != nil {
@@ -205,6 +238,15 @@ func runInside(ctx context.Context, cfg options) (runErr error) {
 		return fmt.Errorf("服务连接池上限未生效: 实际 %d，期望 %d", pool.MaxOpenConnections, cfg.MaxOpen)
 	}
 	report, err := h.runSuite(ctx, cfg, layout)
+	if err == nil && cfg.Notifications {
+		err = until(ctx, 60*time.Second, func(c context.Context) (bool, error) {
+			audit, err := repository.AuditNotifications(c, h.longDB, h.notificationsSince)
+			return audit.Terminal > 0 && audit.Unnotified == 0, err
+		})
+		if err == nil {
+			report.Final, err = h.audit(ctx, "", new(workload))
+		}
+	}
 	if report != nil {
 		err = errors.Join(err, writeReport(report))
 	}
