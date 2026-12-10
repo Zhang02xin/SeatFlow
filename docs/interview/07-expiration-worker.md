@@ -122,3 +122,43 @@ Worker B 刚取得 802 的订单锁时，802 和 803 均为 `PENDING_PAYMENT`，
 - 事务与并发已覆盖订单行锁、库存锁及锁后复核，释放只删除原订单占用，保存历史明细，删除与关闭同事务提交。多个 Worker 选中同一候选时，后拿锁的一方按当时状态处理。 [到期事务](../../internal/service/order_lifecycle.go#L118) · [并发断言](../../tests/integration/order_lifecycle_worker_test.go#L130)
 - 异常与恢复已覆盖共享预算、候选查询失败保留扫描位置、单笔失败继续推进、短页重置、进程退出及重启。扫描失败会记录日志，除非外层上下文已取消，否则循环在轮间等待后再扫描。 [扫描循环](../../internal/worker/order_expiration.go#L29) · [候选循环和日志](../../internal/worker/order_expiration.go#L55)
 - 设计取舍和面试复述已覆盖扫描范围固定、内存游标、失败项后续重扫和数据库终态兜底，并已用并发与重启场景复测。专题记为基本掌握。本轮核对的是仓库源码、已有测试断言及验收记录，未重新运行集成测试。
+
+## 面试问答：候选扫描为什么不批量锁单
+
+**标准回答：**
+
+> 候选扫描只是找出可能到期的订单，所以用普通查询取一页 ID。Worker 每次只处理一笔，在该订单事务里加订单锁并重新检查状态和截止时间。这样不需要长时间占住整页订单的锁，也让支付或主动取消可以和逐笔释放按订单竞争，最终由锁后的状态决定谁完成迁移。
+
+**补充说明：** 单个 Worker 会串行处理一页；多个 Worker 也可能扫到同一候选，订单行锁和锁后状态复核负责正确处理重复候选。 [候选循环](../../internal/worker/order_expiration.go#L44) · [逐单事务和锁后校验](../../internal/service/order_lifecycle.go#L118)
+
+## 面试问答：SIGTERM 时 Worker 的事务收尾
+
+**问题：** 服务收到 SIGTERM 时，Worker 正在释放订单，会怎样退出并保持事务完整？
+
+**标准回答：**
+
+> 服务会先取消 Worker 的上下文，让它停止继续扫描。当前释放如果还没提交，会因取消而走整笔回滚；如果提交操作已经开始，服务会等驱动的事务结束操作返回。Worker 退出后服务还会等待在途事务收尾，再关闭连接池，因此不会强行中断一半的释放。
+
+**补充说明：** 生命周期迁移对 `Expire` 使用同步的事务结束操作；服务退出先停止 Worker，再完成 HTTP Shutdown，等待 Worker 退出并调用 `WaitForTransactions`。 [Worker 与 Shutdown 顺序](../../cmd/server/main.go#L121) · [Expire 事务结束策略](../../internal/service/order_lifecycle.go#L56) · [事务回滚与提交](../../internal/service/order_lifecycle.go#L80)
+
+**追问：** 为什么按“停止 Worker、HTTP Shutdown、等待 Worker 与事务”的顺序退出？
+
+> Worker 停止后不再领取新的到期候选；未处理订单仍保存在 MySQL，重启后可以重新扫描。HTTP Shutdown 停止接受新连接，并给在途请求机会完成。随后等待 Worker 和已经启动的事务结束，最后才关闭进程资源。HTTP 有 10 秒宽限期，超时后会取消仍未结束的请求。
+
+**边界追问：** 10 秒宽限期到期时，服务会立刻退出吗？
+
+> 不会。10 秒后只是取消仍在处理的 HTTP 请求上下文。尚未发出提交的事务会按取消路径回滚；已经开始的提交或回滚会继续收尾。服务还要等 HTTP Shutdown、Worker 退出和事务结束操作完成后才返回退出流程。
+
+**追问：** HTTP 请求先返回、但事务结束操作仍在后台收尾时，连接何时归还？
+
+> 事务绑定的 `*sql.Conn` 会在 `Commit()` 或 `Rollback()` 返回后才执行 `Close()` 归还连接池。服务等待已启动的事务结束操作完成后，才关闭连接池，因此不会在驱动仍使用连接时提前关闭池。 [连接归还](../../internal/service/order_reservation.go#L384) · [退出等待](../../cmd/server/main.go#L146)
+
+## 面试问答：游标未推进时进程重启
+
+**问题：** Worker 处理订单时进程崩溃，重启后怎样决定是否再次处理？
+
+**标准回答：**
+
+> 游标只保存在内存，重启后 Worker 会按 MySQL 中的订单状态重新扫描。释放已提交的订单是 `EXPIRED`，不会再次入选；事务回滚的订单仍是待支付且保留占用，到期后会重新进入候选。
+
+**补充说明：** 释放占用和更新订单状态共用一笔事务；Worker 重启恢复依赖 MySQL 中已提交的状态，而不是持久化扫描游标。 [新一趟候选查询](../../internal/repository/order_lifecycle.go#L122) · [逐单释放事务](../../internal/service/order_lifecycle.go#L118) · [重启集成用例](../../tests/integration/order_lifecycle_worker_test.go#L247)
