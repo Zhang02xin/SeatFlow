@@ -48,3 +48,14 @@ test('倒计时在截止时归零', () => {
   assert.deepEqual(countdown(deadline, Date.parse(deadline)-61_000), {seconds:61,label:'01:01'})
   assert.deepEqual(countdown(deadline, Date.parse(deadline)+1), {seconds:0,label:'00:00'})
 })
+
+test('推荐报价随同一建单意图保存，重试仍受价格保护', () => {
+  const values = new Map<string, string>()
+  const storage = { getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value) },
+    removeItem: (key: string) => { values.delete(key) } }
+  const intent = { buyer: '501', showtime: '2011', seats: ['11', '12'], key: 'quoted', quote: 'CNY:56000' }
+  saveIntent(storage, intent)
+  assert.deepEqual(readIntent(storage, intent.buyer, intent.showtime), intent)
+  assert.equal(canRetryReservation(new ApiError(409, 'PRICE_CHANGED', '')), false)
+})

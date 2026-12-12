@@ -1,0 +1,1860 @@
+{
+  "uid": "seatflow-35",
+  "title": "SeatFlow 3.5 可观测性",
+  "tags": [
+    "seatflow"
+  ],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "refresh": "10s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "instance",
+        "label": "应用实例",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "seatflow-prometheus"
+        },
+        "query": "label_values(up{job=\"seatflow\"}, instance)",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "row",
+      "id": 1,
+      "title": "系统运行总览",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 2,
+      "title": "实例存活与就绪",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=\"seatflow\",instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} 存活",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "seatflow_ready{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} 就绪",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "up{job=\"seatflow-dependencies\"}",
+          "legendFormat": "采样器",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 3,
+      "title": "依赖探测与活跃告警",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "seatflow_dependency_up",
+          "legendFormat": "{{dependency}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "ALERTS{alertstate=\"firing\"}",
+          "legendFormat": "{{alertname}} {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 4,
+      "title": "实例 API 吞吐与状态码",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance,code)(rate(seatflow_http_requests_total{instance=~\"$instance\",route=~\"/api/.*\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} {{code}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 5,
+      "title": "API 5xx 比例",
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(seatflow_http_requests_total{instance=~\"$instance\",route=~\"/api/.*\",code=~\"5..\"}[$__rate_interval])) / clamp_min(sum(rate(seatflow_http_requests_total{instance=~\"$instance\",route=~\"/api/.*\"}[$__rate_interval])),0.001)",
+          "legendFormat": "合计",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "id": 6,
+      "title": "核心交易与 HTTP 请求",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 7,
+      "title": "API 时延 P50 / P95 / P99",
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by(le)(rate(seatflow_http_request_duration_seconds_bucket{instance=~\"$instance\",route=~\"/api/.*\"}[$__rate_interval])))",
+          "legendFormat": "50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by(le)(rate(seatflow_http_request_duration_seconds_bucket{instance=~\"$instance\",route=~\"/api/.*\"}[$__rate_interval])))",
+          "legendFormat": "95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by(le)(rate(seatflow_http_request_duration_seconds_bucket{instance=~\"$instance\",route=~\"/api/.*\"}[$__rate_interval])))",
+          "legendFormat": "99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 8,
+      "title": "成功交易时延 P50 / P95 / P99",
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by(le,action)(rate(seatflow_trade_success_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "50 {{action}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by(le,action)(rate(seatflow_trade_success_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "95 {{action}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by(le,action)(rate(seatflow_trade_success_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "99 {{action}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 9,
+      "title": "每秒交易结果",
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(action,result)(rate(seatflow_trade_total{instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{action}} {{result}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 10,
+      "title": "在途、网关响应与重试",
+      "gridPos": {
+        "x": 12,
+        "y": 26,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance)(seatflow_http_in_flight{instance=~\"$instance\",route=~\"/api/.*\"})",
+          "legendFormat": "{{instance}} 在途",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "rate(seatflow_gateway_requests_total[$__rate_interval])",
+          "legendFormat": "{{event}}/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "rate(seatflow_gateway_upstream_retries_total[$__rate_interval])",
+          "legendFormat": "重试/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 100,
+      "title": "智能选座 · 请求结果",
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(result)(rate(seatflow_recommendations_total{instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{result}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 101,
+      "title": "推荐成功率与平均返回组数",
+      "gridPos": {
+        "x": 12,
+        "y": 34,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(seatflow_recommendations_total{instance=~\"$instance\",result=\"success\"}[$__rate_interval])) / sum(rate(seatflow_recommendations_total{instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "有解比例",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(seatflow_recommendation_choices_sum{instance=~\"$instance\"}[$__rate_interval])) / sum(rate(seatflow_recommendation_choices_count{instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "平均组数",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 102,
+      "title": "推荐算法耗时",
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50,sum by(le)(rate(seatflow_recommendation_compute_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "P50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95,sum by(le)(rate(seatflow_recommendation_compute_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "P95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99,sum by(le)(rate(seatflow_recommendation_compute_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "P99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 103,
+      "title": "带推荐报价的建单请求",
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(result)(rate(seatflow_recommended_orders_total{instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{result}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "id": 11,
+      "title": "MySQL 连接池与数据库准入",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 50,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 12,
+      "title": "实例连接池与 MySQL 总连接",
+      "gridPos": {
+        "x": 0,
+        "y": 51,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "seatflow_db_pool_connections{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} {{state}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "seatflow_mysql_connections",
+          "legendFormat": "总连接",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "seatflow_mysql_threads_running",
+          "legendFormat": "运行线程",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "D",
+          "expr": "seatflow_mysql_connection_limit",
+          "legendFormat": "全局上限",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 13,
+      "title": "池等待次数和等待秒数每秒",
+      "gridPos": {
+        "x": 12,
+        "y": 51,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(seatflow_db_pool_wait_total{instance=~\"$instance\"}[$__rate_interval])",
+          "legendFormat": "{{instance}} 次/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "rate(seatflow_db_pool_wait_seconds_total{instance=~\"$instance\"}[$__rate_interval])",
+          "legendFormat": "{{instance}} 秒/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 14,
+      "title": "业务准入饱和度",
+      "gridPos": {
+        "x": 0,
+        "y": 59,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "seatflow_db_admission_in_use{instance=~\"$instance\"} / seatflow_db_admission_limit{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} {{group}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 15,
+      "title": "准入拒绝与事务事件每秒",
+      "gridPos": {
+        "x": 12,
+        "y": 59,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(group)(rate(seatflow_db_admission_total{instance=~\"$instance\",event=\"rejected\"}[$__rate_interval]))",
+          "legendFormat": "{{group}} 拒绝",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum by(action,event)(rate(seatflow_order_transaction_events_total{instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{action}} {{event}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 16,
+      "title": "订单事务 P95",
+      "gridPos": {
+        "x": 0,
+        "y": 67,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by(le,action)(rate(seatflow_order_transaction_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "95 {{action}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 17,
+      "title": "实例 429 与 503",
+      "gridPos": {
+        "x": 12,
+        "y": 67,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(instance,code)(rate(seatflow_http_requests_total{instance=~\"$instance\",route=~\"/api/.*\",code=~\"429|503\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} {{code}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "id": 18,
+      "title": "Redis 缓存及流量保护",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 75,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 19,
+      "title": "按对象命中及回源比例",
+      "gridPos": {
+        "x": 0,
+        "y": 76,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(object)(rate(seatflow_cache_total{instance=~\"$instance\",event=~\"hit\"}[$__rate_interval])) / clamp_min(sum by(object)(rate(seatflow_cache_total{instance=~\"$instance\",event=~\"hit|miss|bypass\"}[$__rate_interval])),0.001)",
+          "legendFormat": "{{object}} 命中",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum by(object)(rate(seatflow_cache_total{instance=~\"$instance\",event=~\"origin\"}[$__rate_interval])) / clamp_min(sum by(object)(rate(seatflow_cache_total{instance=~\"$instance\",event=~\"hit|miss|bypass\"}[$__rate_interval])),0.001)",
+          "legendFormat": "{{object}} 回源",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 20,
+      "title": "负缓存、回源拒绝和合并",
+      "gridPos": {
+        "x": 12,
+        "y": 76,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(object,event)(rate(seatflow_cache_total{instance=~\"$instance\",event=~\"negative_hit|origin|rejected|coalesced|bypass|redis_error\"}[$__rate_interval]))",
+          "legendFormat": "{{object}} {{event}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 21,
+      "title": "分组限流与降级",
+      "gridPos": {
+        "x": 0,
+        "y": 84,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(group,event)(rate(seatflow_limiter_total{instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{group}} {{event}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 22,
+      "title": "缓存及限流 Redis P95",
+      "gridPos": {
+        "x": 12,
+        "y": 84,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by(le,result)(rate(seatflow_cache_redis_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "95 {{result}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by(le,group)(rate(seatflow_limiter_redis_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "95 {{group}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 23,
+      "title": "Redis 内存",
+      "gridPos": {
+        "x": 0,
+        "y": 92,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "seatflow_redis_memory_bytes",
+          "legendFormat": "已用",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "seatflow_redis_memory_limit_bytes",
+          "legendFormat": "上限",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "id": 24,
+      "title": "Kafka、Outbox 与异步通知",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 100,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 25,
+      "title": "完整消费组与逐分区积压",
+      "gridPos": {
+        "x": 0,
+        "y": 101,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "seatflow_kafka_group_lag_total_records",
+          "legendFormat": "组总计",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "seatflow_kafka_group_partition_lag",
+          "legendFormat": "{{group}} 分区 {{partition}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 26,
+      "title": "应用侧采样积压与覆盖分区数",
+      "gridPos": {
+        "x": 12,
+        "y": 101,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "seatflow_kafka_sampled_lag{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} Lag",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "seatflow_kafka_sampled_partitions{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} 分区数",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 27,
+      "title": "Outbox、通知待处理和采样上限",
+      "gridPos": {
+        "x": 0,
+        "y": 109,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "seatflow_outbox_pending",
+          "legendFormat": "待投递",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "seatflow_outbox_retries_pending",
+          "legendFormat": "重试中",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "seatflow_outbox_failed",
+          "legendFormat": "失败",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "D",
+          "expr": "seatflow_outbox_expired_leases",
+          "legendFormat": "超时租约",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "E",
+          "expr": "seatflow_notification_missing_recent",
+          "legendFormat": "近期已发未通知",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "F",
+          "expr": "seatflow_database_work_capped",
+          "legendFormat": "触及采样上限",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 28,
+      "title": "异步延迟",
+      "gridPos": {
+        "x": 12,
+        "y": 109,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "seatflow_outbox_oldest_seconds",
+          "legendFormat": "最老 Outbox",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by(le)(rate(seatflow_kafka_publish_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "Kafka 发布 P95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.95, sum by(le)(rate(seatflow_background_delay_seconds_bucket{instance=~\"$instance\",task=\"notification\"}[$__rate_interval])))",
+          "legendFormat": "通知 P95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 29,
+      "title": "发布、消费、重平衡、死信与回放",
+      "gridPos": {
+        "x": 0,
+        "y": 117,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(event)(rate(seatflow_kafka_app_total{instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{event}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "rate(seatflow_kafka_replay_total[$__rate_interval])",
+          "legendFormat": "回放 {{event}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 30,
+      "title": "后台任务 P95",
+      "gridPos": {
+        "x": 12,
+        "y": 117,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by(le,task)(rate(seatflow_background_duration_seconds_bucket{instance=~\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "95 {{task}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "row",
+      "id": 31,
+      "title": "后台任务及实例运行状态",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 125,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 32,
+      "title": "到期订单与每秒回收结果",
+      "gridPos": {
+        "x": 0,
+        "y": 126,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "seatflow_expiry_pending",
+          "legendFormat": "待回收",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum by(event)(rate(seatflow_expiry_total{instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{event}}/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 33,
+      "title": "到期库存释放延迟",
+      "gridPos": {
+        "x": 12,
+        "y": 126,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "seatflow_expiry_oldest_seconds",
+          "legendFormat": "最久超期",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by(le)(rate(seatflow_background_delay_seconds_bucket{instance=~\"$instance\",task=\"expiry\"}[$__rate_interval])))",
+          "legendFormat": "回收 P95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 34,
+      "title": "Goroutine、CPU 和重启",
+      "gridPos": {
+        "x": 0,
+        "y": 134,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "go_goroutines{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} Goroutine",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "rate(process_cpu_seconds_total{instance=~\"$instance\"}[$__rate_interval])",
+          "legendFormat": "{{instance}} CPU 核",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "changes(process_start_time_seconds{instance=~\"$instance\"}[1h])",
+          "legendFormat": "{{instance}} 1h 重启",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 35,
+      "title": "Go 堆及进程常驻内存",
+      "gridPos": {
+        "x": 12,
+        "y": 134,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "go_memstats_heap_alloc_bytes{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} Heap",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "process_resident_memory_bytes{instance=~\"$instance\"}",
+          "legendFormat": "{{instance}} RSS",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 36,
+      "title": "Go GC 停顿",
+      "gridPos": {
+        "x": 0,
+        "y": 142,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "seatflow-prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "go_gc_duration_seconds{instance=~\"$instance\",quantile=~\"0.5|1\"}",
+          "legendFormat": "{{instance}} {{quantile}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "seatflow-prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    }
+  ]
+}

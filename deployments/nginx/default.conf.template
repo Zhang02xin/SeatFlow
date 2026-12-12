@@ -1,0 +1,64 @@
+log_format seatflow_gateway '$status|$upstream_status';
+map $uri $seatflow_api {
+    default 0;
+    ~^/api/ 1;
+}
+
+upstream seatflow {
+    zone seatflow 64k;
+    resolver 127.0.0.11 valid=2s ipv6=off;
+    server seatflow-a:8080 resolve max_fails=1 fail_timeout=2s;
+    server seatflow-b:8080 resolve max_fails=1 fail_timeout=2s;
+}
+
+server {
+    listen 80 default_server;
+    server_name _;
+    return 421;
+}
+
+server {
+    listen 80;
+    server_name 127.0.0.1 localhost;
+    root /usr/share/nginx/html;
+    include /etc/nginx/seatflow-observer.conf;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-SeatFlow-Proxy-Key "${SEATFLOW_PROXY_SECRET}";
+    proxy_connect_timeout 500ms;
+    proxy_read_timeout 7s;
+    client_max_body_size 4k;
+
+    location = /healthz { return 200 "ok\n"; }
+    location = /metrics { return 404; }
+    location ^~ /metrics/ { return 404; }
+    location = /internal { return 404; }
+    location ^~ /internal/ { return 404; }
+    location = /readyz {
+        proxy_pass http://seatflow;
+        proxy_next_upstream error timeout http_502 http_503 http_504;
+        proxy_next_upstream_tries 2;
+    }
+
+    location /api/ {
+        # 命名 location 保留原请求方法和请求体，写请求明确禁止切换上游。
+        error_page 418 = @seatflow_write;
+        if ($request_method !~ ^(GET|HEAD)$) { return 418; }
+        proxy_pass http://seatflow;
+        # 应用准入繁忙时透传 503，避免重复发压及摘除健康实例。
+        proxy_next_upstream error timeout http_502 http_504;
+        proxy_next_upstream_tries 2;
+    }
+
+    location @seatflow_write {
+        proxy_pass http://seatflow;
+        proxy_next_upstream off;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

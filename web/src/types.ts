@@ -37,3 +37,6 @@ export interface NotificationPage {
   }[]
   next_before_id: ID | null
 }
+
+export type Choice = { seats: Seat[]; total_minor: Minor; reason: string; together: boolean }
+export type Recommendations = { showtime_id: ID; snapshot_at: string; currency: string; items: Choice[] }

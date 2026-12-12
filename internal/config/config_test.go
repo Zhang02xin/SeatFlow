@@ -66,3 +66,30 @@ func TestTrafficConfiguration(t *testing.T) {
 		t.Fatal("应拒绝补满时间超过 60 秒的规则")
 	}
 }
+
+func TestDeploymentPool(t *testing.T) {
+	t.Setenv("SEATFLOW_DB_TOTAL", "101")
+	t.Setenv("SEATFLOW_DB_RESERVED", "20")
+	t.Setenv("SEATFLOW_DB_REPLICAS", "2")
+	total, perInstance, err := deploymentPool()
+	if err != nil || total != 101 || perInstance != 40 {
+		t.Fatalf("预期总预算 101，每实例 40: %d/%d %v", total, perInstance, err)
+	}
+	t.Setenv("SEATFLOW_DB_REPLICAS", "20")
+	if _, _, err := deploymentPool(); err == nil {
+		t.Fatal("应拒绝无法保留后台槽的配置")
+	}
+}
+
+func TestNotificationLimits(t *testing.T) {
+	for _, k := range []string{"KAFKA_COMMIT_BATCH", "SEATFLOW_NOTIFICATION_SLOTS"} {
+		t.Run(k, func(t *testing.T) {
+			for _, v := range []string{"0", "17", "bad"} {
+				t.Setenv(k, v)
+				if _, err := Load(); err == nil || !strings.Contains(err.Error(), k) {
+					t.Fatal("未拒绝", k, v, err)
+				}
+			}
+		})
+	}
+}

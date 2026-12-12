@@ -39,6 +39,7 @@ type options struct {
 	HotRead          bool
 	Redis            bool
 	Protection       bool
+	BurstQPS         int
 	RateMode         string
 	Notifications    bool
 }
@@ -62,7 +63,11 @@ func main() {
 	flag.BoolVar(&cfg.Protection, "protection", false, "测量正常混合、突发抢座及 Redis 超时降级")
 	flag.StringVar(&cfg.RateMode, "rate-mode", "off", "业务限流 off、local 或 redis")
 	flag.BoolVar(&cfg.Notifications, "notifications", false, "启用真实 Kafka 并审计订单终态通知")
+	flag.IntVar(&cfg.BurstQPS, "burst-qps", 0, "保护实验的外加突发目标 QPS，0 为闭环")
 	flag.Parse()
+	if cfg.BurstQPS < 0 || cfg.BurstQPS > 100000 || (cfg.BurstQPS > 0 && !cfg.Protection) {
+		log.Fatal("burst-qps 仅适用于保护实验，范围 0 到 100000")
+	}
 	for _, value := range strings.Split(*concurrency, ",") {
 		n, err := strconv.Atoi(value)
 		if err != nil || n < 1 || n > 400 {

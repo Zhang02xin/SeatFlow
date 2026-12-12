@@ -30,7 +30,8 @@ type phase struct {
 	Errors                                                     map[string]int
 	Operations                                                 map[string]int
 	OperationHTTP                                              map[string]map[int]int
-	LatencyMS                                                  latency
+	LatencyMS, SuccessMS                                       latency
+	SuccessByOpMS                                              map[string]latency
 	OperationsMS                                               map[string]latency
 	BusinessConflicts, SystemErrors                            int
 	ConflictRate, SystemErrorRate                              float64
@@ -113,7 +114,8 @@ func (p *phase) summarize(w *workload) {
 	p.Operations = make(map[string]int)
 	p.OperationHTTP = make(map[string]map[int]int)
 	p.OperationsMS = make(map[string]latency)
-	var all []time.Duration
+	var all, okTimes []time.Duration
+	okOps := make(map[string][]time.Duration)
 	times := make(map[string][]time.Duration)
 	var created, successful int
 	for _, e := range w.requests {
@@ -127,6 +129,8 @@ func (p *phase) summarize(w *workload) {
 		times[e.op] = append(times[e.op], e.duration)
 		if e.status >= 200 && e.status < 300 {
 			successful++
+			okTimes = append(okTimes, e.duration)
+			okOps[e.op] = append(okOps[e.op], e.duration)
 		}
 		if e.status == 201 && e.op == "create" {
 			created++
@@ -153,6 +157,11 @@ func (p *phase) summarize(w *workload) {
 		p.CreateTPS = float64(created) / p.Seconds
 	}
 	p.LatencyMS = latencyMS(all)
+	p.SuccessMS = latencyMS(okTimes)
+	p.SuccessByOpMS = make(map[string]latency)
+	for op, v := range okOps {
+		p.SuccessByOpMS[op] = latencyMS(v)
+	}
 	for k, v := range times {
 		p.OperationsMS[k] = latencyMS(v)
 	}

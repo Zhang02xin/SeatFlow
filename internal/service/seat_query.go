@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Zhang02xin/SeatFlow/internal/recommendation"
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
 )
 
@@ -54,17 +55,7 @@ type ShowtimeDetail struct {
 	Currency     string    `json:"currency"`
 }
 
-type Seat struct {
-	ID                uint64 `json:"seat_id,string"`
-	SectionCode       string `json:"section_code"`
-	RowCode           string `json:"row_code"`
-	Label             string `json:"seat_label"`
-	SegmentNo         uint32 `json:"segment_no"`
-	PositionInSegment uint32 `json:"position_in_segment"`
-	PriceMinor        uint64 `json:"price_minor,string"`
-	Status            string `json:"status"`
-	Selectable        bool   `json:"selectable"`
-}
+type Seat = recommendation.Seat
 
 type SeatMap struct {
 	ShowtimeID uint64    `json:"showtime_id,string"`

@@ -13,8 +13,16 @@
 
 ## OPT-002 热点请求和数据库过载隔离
 
-3.2 已完成接口与场次配额、本地及共享限流、Redis 降级和连接分组准入。3.4 按部署实例数重分 MySQL 总连接预算，并在代理入口验证停机和切换时的配额与交易行为。 [3.2 设计及验收](../milestones/03.2-traffic-admission.md) · [3.4 计划](../milestones/03.0-architecture-evolution.md#34-多实例与任务协调)
+3.2 已完成接口与场次配额、本地及共享限流、Redis 降级和连接分组准入。3.4 已验证按实例数分配 MySQL 总连接预算和代理故障切换。 [3.2 设计及验收](../milestones/03.2-traffic-admission.md) · [3.4 验收](../milestones/03.4-multi-instance.md)
 
 ## OPT-003 通知积压与消息进度监控
 
-3.3 已交付 Kafka 终态通知和 Outbox。3.4 用双实例验证领取、组重平衡和停机窗口。3.5 将进程内指标与 Broker 的消费组 Offset、分区高水位结合，采集完整消费 lag。 [3.3 验收](../milestones/03.3-kafka-outbox.md)
+3.3 已交付 Kafka 终态通知和 Outbox。3.4 已验证双实例领取、组重平衡和停机窗口。3.5 已将应用采样和 Broker 完整消费组 Lag 分开展示，并增加 Outbox 积压告警及通知积压指标。 [3.5 验收](../milestones/03.5-observability.md)
+
+## OPT-004 双实例通知积压与容量实测
+
+3.4 完成相同连接预算的小样本对照。3.5 已增加消费组和 Outbox 可观测性。3.7 三轮固定积压对照定位逐条 Offset 提交成本和通知槽竞争，交付有界批量提交及双通知槽。单个 Nginx、MySQL、Redis 和 Kafka 继续作为本地部署边界。 [3.7 通知追赶实测](../milestones/03.7-capacity-and-recovery.md#消息瓶颈与优化)
+
+## OPT-005 智能选座与交易边界
+
+3.6 已实现按物理段推荐、独立计算准入及原事务报价复核。靠前和居中按区域内排序与整排相对位置近似。3.7 记录推荐与交易混合流量、大图回源压力及原交易审计。 [3.6 验收](../milestones/03.6-smart-seating.md)

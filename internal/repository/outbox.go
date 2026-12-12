@@ -50,6 +50,7 @@ func newEventToken() string {
 type Delivery struct {
 	model.TerminalEvent `gorm:"embedded"`
 	Attempts            uint16
+	Takeover            bool
 	LeaseToken          string
 }
 
@@ -60,7 +61,7 @@ func (r *Notifications) Claim(ctx context.Context, size int, lease time.Duration
 	}
 	defer release()
 	defer tx.Rollback()
-	rows, err := scanOrderRows[Delivery](tx.Raw(`SELECT `+eventFields+`, attempts FROM order_outbox
+	rows, err := scanOrderRows[Delivery](tx.Raw(`SELECT `+eventFields+`, attempts, state='LEASED' AS takeover FROM order_outbox
 		WHERE state IN ('PENDING','LEASED') AND available_at <= UTC_TIMESTAMP(6)
 		ORDER BY state, available_at, event_id LIMIT ? FOR UPDATE SKIP LOCKED`, size))
 	if err != nil {

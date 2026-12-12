@@ -70,8 +70,8 @@ func Partition(maxOpen, maxRead int) Budget {
 	}
 }
 
-// PartitionNotifications 给通知任务一个独立槽，极小池沿用后台回收槽。
-func PartitionNotifications(maxOpen, maxRead int) (Budget, *Gate) {
+// PartitionNotifications 在极小池沿用后台回收槽。
+func PartitionNotifications(maxOpen, maxRead, slots int) (Budget, *Gate) {
 	if maxOpen == 0 {
 		maxOpen = 100
 	}
@@ -79,7 +79,13 @@ func PartitionNotifications(maxOpen, maxRead int) (Budget, *Gate) {
 		budget := Partition(maxOpen, maxRead)
 		return budget, budget.Worker
 	}
-	return Partition(maxOpen-1, maxRead), New(1)
+	b := Partition(maxOpen-1, maxRead)
+	// 投递器与串行消费者各至多占一条连接。只从读预算划拨，保留核心交易和回收额度。
+	if slots == 2 && b.Read.Stats().Limit >= 2 {
+		b.Read = New(b.Read.Stats().Limit - 1)
+		return b, New(2)
+	}
+	return b, New(1)
 }
 
 func (b Budget) Stats() map[string]Stats {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/Zhang02xin/SeatFlow/internal/admission"
 	"github.com/Zhang02xin/SeatFlow/internal/model"
+	"github.com/Zhang02xin/SeatFlow/internal/observability"
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
 	"gorm.io/gorm"
 )
@@ -33,6 +34,7 @@ var (
 	ErrInvalidReservation  = errors.New("请求参数无效")
 	ErrReservationNotFound = errors.New("场次不存在")
 	ErrSaleNotOpen         = errors.New("场次不在售卖窗口")
+	ErrPriceChanged        = errors.New("票价或币种已变化，请重新选座")
 	ErrSeatUnavailable     = errors.New("所选座位不可用")
 	ErrIdempotencyConflict = errors.New("幂等键已用于不同的请求")
 	ErrReservationRetry    = errors.New("暂时无法创建订单，请使用原幂等键重试")
@@ -40,7 +42,13 @@ var (
 	errRequestKeyTaken     = errors.New("请求键被并发事务占用")
 )
 
+type Quote struct {
+	Currency string
+	Total    uint64
+}
+
 type ReservationRequest struct {
+	Quote      *Quote
 	BuyerID    uint64
 	RequestKey string
 	ShowtimeID uint64
@@ -72,6 +80,7 @@ type OrderReservation struct {
 	budget         admission.Budget
 	finishing      sync.WaitGroup
 	terminalEvents bool
+	metrics        *observability.App
 }
 
 func NewOrderReservation(repo *repository.OrderReservation) *OrderReservation {
@@ -80,6 +89,25 @@ func NewOrderReservation(repo *repository.OrderReservation) *OrderReservation {
 
 func NewProtectedOrderReservation(repo *repository.OrderReservation, budget admission.Budget) *OrderReservation {
 	return &OrderReservation{repo: repo, budget: budget}
+}
+
+func (s *OrderReservation) Observe(metrics *observability.App) { s.metrics = metrics }
+
+func (s *OrderReservation) observeConnection(action string, release func()) func() {
+	if s.metrics == nil {
+		return release
+	}
+	start := time.Now()
+	return func() { release(); s.metrics.TxDuration(action, time.Since(start).Seconds()) }
+}
+
+func (s *OrderReservation) observeLockError(action string, number uint16) {
+	switch number {
+	case 1213:
+		s.metrics.TxEvent(action, "deadlock")
+	case 1205:
+		s.metrics.TxEvent(action, "lock_timeout")
+	}
 }
 
 // EnableTerminalEvents 只在初始化时调用，要求订单通知迁移已完成。
@@ -102,6 +130,10 @@ func (s *OrderReservation) Create(ctx context.Context, req ReservationRequest) (
 	}
 	key := []byte(req.RequestKey)
 	hash := reservationHash(req.ShowtimeID, req.SeatIDs)
+	if req.Quote != nil {
+		// 旧请求仍用 v1 摘要，报价随推荐建单意图持久化。
+		hash = sha256.Sum256(fmt.Appendf(hash[:], "\nquote=%s:%d", req.Quote.Currency, req.Quote.Total))
+	}
 	if existing, err := s.replay(ctx, req.BuyerID, key, hash[:]); existing != nil || err != nil {
 		if repository.ReservationUnavailable(err) {
 			err = ErrReservationRetry
@@ -115,6 +147,7 @@ func (s *OrderReservation) Create(ctx context.Context, req ReservationRequest) (
 			return Reservation{}, false, reservationFailure(err)
 		}
 
+		release = s.observeConnection("create", release)
 		startedFinish := false
 		defer func() {
 			if !startedFinish {
@@ -167,9 +200,10 @@ func (s *OrderReservation) Create(ctx context.Context, req ReservationRequest) (
 		}
 
 		number := repository.ReservationMySQLNumber(bodyErr)
+		s.observeLockError("create", number)
 		if number != 1213 && number != 1205 {
 			if !errors.Is(bodyErr, ErrReservationNotFound) && !errors.Is(bodyErr, ErrSaleNotOpen) &&
-				!errors.Is(bodyErr, ErrSeatUnavailable) && !repository.ReservationUnavailable(bodyErr) {
+				!errors.Is(bodyErr, ErrSeatUnavailable) && !errors.Is(bodyErr, ErrPriceChanged) && !repository.ReservationUnavailable(bodyErr) {
 				slog.Error("建单事务体异常", "showtime_id", req.ShowtimeID, "order_id", order.ID,
 					"attempt", attempt, "mysql_error", number)
 			}
@@ -180,6 +214,7 @@ func (s *OrderReservation) Create(ctx context.Context, req ReservationRequest) (
 		if attempt == reservationAttempts || !waitReservationRetry(ctx) {
 			return Reservation{}, false, ErrReservationRetry
 		}
+		s.metrics.TxEvent("create", "retry")
 		slog.InfoContext(ctx, "建单事务重试", "showtime_id", req.ShowtimeID, "next_attempt", attempt+1)
 	}
 	return Reservation{}, false, ErrReservationRetry
@@ -264,6 +299,9 @@ func (s *OrderReservation) writeReservation(tx *gorm.DB, req ReservationRequest,
 			SectionCodeSnapshot: label.SectionCode, RowCodeSnapshot: label.RowCode,
 			SeatLabelSnapshot: label.SeatLabel, UnitPriceMinor: seat.PriceMinor})
 		allocations = append(allocations, model.SeatAllocation{ShowtimeID: show.ID, SeatID: seat.SeatID, OrderID: order.ID})
+	}
+	if req.Quote != nil && (req.Quote.Currency != order.Currency || req.Quote.Total != order.TotalMinor) {
+		return order, nil, ErrPriceChanged
 	}
 	rows, err = s.repo.InsertItems(tx, items)
 	if err := checkReservationWrite(rows, len(items), err); err != nil {

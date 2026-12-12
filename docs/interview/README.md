@@ -17,7 +17,7 @@
 | 2.7 | Vue 影院演示调用真实 API，覆盖浏览、选座、建单、支付、取消和历史 | [前端与浏览器验收](../milestones/02.7-frontend-demo.md) |
 | 2.8 | 建单共享锁保护配置，占用主键裁决同座竞争，订单行锁串行状态迁移 | [锁粒度优化与验收](../milestones/02.8-order-lock-granularity.md) |
 
-订单演示使用 `X-Dev-Buyer-ID`。订单接口依赖 `SEATFLOW_DEV_RESERVATION=true` 和显式回环监听，Worker 还要求已连接 MySQL。生产鉴权、真实支付与退款、智能连座、候补与自动递补、Redis、MQ、Agent 和版本化迁移尚未交付。运行边界见启动装配。 [总体架构](../architecture.md) · [启动装配](../../cmd/server/main.go#L31)
+订单演示使用 `X-Dev-Buyer-ID`。订单接口依赖 `SEATFLOW_DEV_RESERVATION=true` 和显式回环监听，Worker 还要求已连接 MySQL。生产鉴权、真实支付与退款、候补与自动递补、Agent 和版本化迁移尚未交付。运行边界见启动装配。 [总体架构](../architecture.md) · [启动装配](../../cmd/server/main.go#L31)
 
 ## 模块与业务链路
 

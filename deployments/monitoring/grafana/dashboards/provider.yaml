@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: SeatFlow
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 15
+    options:
+      path: /etc/grafana/dashboards

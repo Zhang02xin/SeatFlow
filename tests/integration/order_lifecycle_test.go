@@ -262,9 +262,21 @@ func lifecycleCompetition(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config, fi
 	a := start(gated, first)
 	awaitLifecycleCommit(t, waiting)
 	b := start(db, second)
-	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
+	var loser reservationHTTPResult
+	if second == "expire" {
+		select {
+		case loser = <-b:
+		case <-time.After(time.Second):
+			t.Fatal("到期任务未跳过已锁定的订单")
+		}
+	} else {
+		waitForReservationLock(t, db, "orders", "PRIMARY", 1)
+	}
 	release()
-	winner, loser := awaitReservation(t, a), awaitReservation(t, b)
+	winner := awaitReservation(t, a)
+	if second != "expire" {
+		loser = awaitReservation(t, b)
+	}
 	requireOK(t, holder.Commit().Error)
 	requireOK(t, winner.err)
 	requireOK(t, loser.err)

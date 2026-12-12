@@ -1,0 +1,22 @@
+File: sf37-search.test
+Type: cpu
+Time: 2026-12-12 13:09:52 CST
+Duration: 9.95s, Total samples = 9870ms (99.24%)
+Showing nodes accounting for 7830ms, 79.33% of 9870ms total
+Dropped 97 nodes (cum <= 49.35ms)
+Showing top 14 nodes out of 88
+      flat  flat%   sum%        cum   cum%
+    3550ms 35.97% 35.97%     3550ms 35.97%  runtime.kevent
+     560ms  5.67% 41.64%      560ms  5.67%  runtime.madvise
+     480ms  4.86% 46.50%      480ms  4.86%  runtime.pthread_cond_wait
+     440ms  4.46% 50.96%      440ms  4.46%  cmp.Compare[go.shape.int] (inline)
+     350ms  3.55% 54.51%     1610ms 16.31%  github.com/Zhang02xin/SeatFlow/internal/recommendation.layout
+     350ms  3.55% 58.05%      350ms  3.55%  runtime.memequal
+     350ms  3.55% 61.60%      350ms  3.55%  runtime.usleep
+     310ms  3.14% 64.74%      700ms  7.09%  github.com/Zhang02xin/SeatFlow/internal/recommendation.cost
+     290ms  2.94% 67.68%     1260ms 12.77%  github.com/Zhang02xin/SeatFlow/internal/recommendation.Search.func3
+     260ms  2.63% 70.31%     4230ms 42.86%  github.com/Zhang02xin/SeatFlow/internal/recommendation.Search
+     230ms  2.33% 72.64%      230ms  2.33%  internal/strconv.ParseUint
+     230ms  2.33% 74.97%      230ms  2.33%  runtime.pthread_kill
+     220ms  2.23% 77.20%      220ms  2.23%  runtime.pthread_cond_signal
+     210ms  2.13% 79.33%      210ms  2.13%  math/bits.Div64

@@ -1,0 +1,1433 @@
+{
+  "Environment": {
+    "app_conn_max_idle_time": "0",
+    "app_conn_max_lifetime": "0",
+    "app_dial_and_socket_timeouts_s": "2/5/5",
+    "app_max_idle_connections": "40",
+    "app_max_open_connections": "40",
+    "arch": "arm64",
+    "buffer_pool_bytes": "134217728",
+    "docker_version_cpus_bytes": "29.9.3 10 8319438848",
+    "go": "go1.26.4",
+    "go_client_cpus": "10",
+    "host_arch": "arm64",
+    "host_os": "darwin",
+    "image_digest": "[\"mysql@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902\"]",
+    "innodb_flush_log_at_trx_commit": "1",
+    "innodb_lock_wait_timeout_s": "50",
+    "max_connections": "151",
+    "mysql": "8.4.13",
+    "os": "linux",
+    "performance_schema": "1",
+    "sync_binlog": "1"
+  },
+  "Config": {
+    "VUs": [
+      96
+    ],
+    "Rounds": 1,
+    "Duration": 10000000000,
+    "Warmup": 3000000000,
+    "Seed": 26,
+    "History": 12000,
+    "Expire": 300,
+    "MaxOpen": 40,
+    "MaxIdle": 40,
+    "PayShows": 8,
+    "MixedOnly": false,
+    "HotRead": false,
+    "Redis": true,
+    "Protection": true,
+    "BurstQPS": 7200,
+    "RateMode": "redis",
+    "Notifications": false
+  },
+  "Fixture": {
+    "Shows": 54,
+    "Seats": 720,
+    "StockRows": 38880,
+    "Events": 4,
+    "Buyers": 1200,
+    "HistoricalCancelled": 7200,
+    "HistoricalExpired": 4800,
+    "HistoricalPaid": 36,
+    "InitialPending": 36,
+    "DisabledStock": 2160
+  },
+  "Phases": [
+    {
+      "StartedAt": "2026-12-12T09:50:47.382618014Z",
+      "EndedAt": "2026-12-12T09:50:57.386600171Z",
+      "Name": "normal",
+      "Round": 1,
+      "VUs": 96,
+      "Seconds": 10.004168129,
+      "QPS": 1681.5990878075736,
+      "SuccessQPS": 1681.5990878075736,
+      "CreateTPS": 535.0769730151543,
+      "HTTP": {
+        "200": 11470,
+        "201": 5353
+      },
+      "Errors": {},
+      "Operations": {
+        "cancel": 4684,
+        "create": 5353,
+        "events": 892,
+        "order_detail": 892,
+        "pay": 669,
+        "replay": 764,
+        "seatmap": 1784,
+        "showtime": 892,
+        "showtimes": 893
+      },
+      "OperationHTTP": {
+        "cancel": {
+          "200": 4684
+        },
+        "create": {
+          "201": 5353
+        },
+        "events": {
+          "200": 892
+        },
+        "order_detail": {
+          "200": 892
+        },
+        "pay": {
+          "200": 669
+        },
+        "replay": {
+          "200": 764
+        },
+        "seatmap": {
+          "200": 1784
+        },
+        "showtime": {
+          "200": 892
+        },
+        "showtimes": {
+          "200": 893
+        }
+      },
+      "LatencyMS": {
+        "Mean": 2.370759915770072,
+        "P50": 2.393708,
+        "P95": 4.711042,
+        "P99": 8.165916
+      },
+      "SuccessMS": {
+        "Mean": 2.370759915770072,
+        "P50": 2.393708,
+        "P95": 4.711042,
+        "P99": 8.165916
+      },
+      "SuccessByOpMS": {
+        "cancel": {
+          "Mean": 2.7820864536720795,
+          "P50": 2.476708,
+          "P95": 4.647792,
+          "P99": 8.260209
+        },
+        "create": {
+          "Mean": 3.697908854847738,
+          "P50": 3.301875,
+          "P95": 6.056041,
+          "P99": 10.454875
+        },
+        "events": {
+          "Mean": 0.32593005605381165,
+          "P50": 0.282459,
+          "P95": 0.5735,
+          "P99": 0.976208
+        },
+        "order_detail": {
+          "Mean": 0.7154957769058301,
+          "P50": 0.628,
+          "P95": 1.244709,
+          "P99": 2.03725
+        },
+        "pay": {
+          "Mean": 2.6737964529148,
+          "P50": 2.319875,
+          "P95": 4.38275,
+          "P99": 9.20775
+        },
+        "replay": {
+          "Mean": 0.651956040575916,
+          "P50": 0.5665,
+          "P95": 1.224875,
+          "P99": 1.949875
+        },
+        "seatmap": {
+          "Mean": 1.7783411788116565,
+          "P50": 1.502208,
+          "P95": 3.277333,
+          "P99": 4.950583
+        },
+        "showtime": {
+          "Mean": 0.43437573094170373,
+          "P50": 0.383917,
+          "P95": 0.751166,
+          "P99": 1.466
+        },
+        "showtimes": {
+          "Mean": 0.3149553348264276,
+          "P50": 0.277792,
+          "P95": 0.555375,
+          "P99": 0.953334
+        }
+      },
+      "OperationsMS": {
+        "cancel": {
+          "Mean": 2.7820864536720795,
+          "P50": 2.476708,
+          "P95": 4.647792,
+          "P99": 8.260209
+        },
+        "create": {
+          "Mean": 3.697908854847738,
+          "P50": 3.301875,
+          "P95": 6.056041,
+          "P99": 10.454875
+        },
+        "events": {
+          "Mean": 0.32593005605381165,
+          "P50": 0.282459,
+          "P95": 0.5735,
+          "P99": 0.976208
+        },
+        "order_detail": {
+          "Mean": 0.7154957769058301,
+          "P50": 0.628,
+          "P95": 1.244709,
+          "P99": 2.03725
+        },
+        "pay": {
+          "Mean": 2.6737964529148,
+          "P50": 2.319875,
+          "P95": 4.38275,
+          "P99": 9.20775
+        },
+        "replay": {
+          "Mean": 0.651956040575916,
+          "P50": 0.5665,
+          "P95": 1.224875,
+          "P99": 1.949875
+        },
+        "seatmap": {
+          "Mean": 1.7783411788116565,
+          "P50": 1.502208,
+          "P95": 3.277333,
+          "P99": 4.950583
+        },
+        "showtime": {
+          "Mean": 0.43437573094170373,
+          "P50": 0.383917,
+          "P95": 0.751166,
+          "P99": 1.466
+        },
+        "showtimes": {
+          "Mean": 0.3149553348264276,
+          "P50": 0.277792,
+          "P95": 0.555375,
+          "P99": 0.953334
+        }
+      },
+      "BusinessConflicts": 0,
+      "SystemErrors": 0,
+      "ConflictRate": 0,
+      "SystemErrorRate": 0,
+      "MySQLConnections": 10,
+      "MySQLThreadsRunning": 6,
+      "MySQLLockWaiters": 0,
+      "MySQLConnectAttempts": 0,
+      "MySQLConnectionCapDrops": 0,
+      "PoolIdleClosed": 0,
+      "MySQLLockWaits": 0,
+      "MySQLLockMS": 0,
+      "MySQLDeadlocks": 0,
+      "PoolOpen": 8,
+      "PoolInUse": 4,
+      "PoolIdle": 8,
+      "PoolMaxOpen": 40,
+      "PoolWaits": 0,
+      "AppDeadlockLogs": 0,
+      "AppLockTimeoutLogs": 0,
+      "AppRetries": 0,
+      "PoolWaitMS": 0,
+      "PoolSamples": 22,
+      "MySQLSamples": 22,
+      "CPUSamples": 10,
+      "MySQLCPUMean": 110.14599999999999,
+      "MySQLCPUPeak": 117.85,
+      "Audit": {
+        "OrderCount": 17425,
+        "ItemCount": 29425,
+        "AllocationCount": 741,
+        "DuplicateSeats": 0,
+        "DuplicateKeys": 0,
+        "WrongHolds": 0,
+        "WrongItems": 0,
+        "WrongTotal": 0,
+        "InvalidOwner": 0,
+        "WrongTime": 0,
+        "KeysChecked": 5353,
+        "Confirmed": 5353,
+        "Paid": 669,
+        "Cancelled": 4684,
+        "Unknown": 0,
+        "UnknownPersisted": 0,
+        "Mismatches": 0
+      },
+      "Protection": {
+        "Limiter": {
+          "RedisLatencyBoundsUS": [
+            250,
+            500,
+            1000,
+            2000,
+            5000,
+            10000,
+            20000,
+            30000,
+            50000
+          ],
+          "Routes": {
+            "cancel": {
+              "Allowed": 4684,
+              "Rejected": 0,
+              "Fallback": 0,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 463257,
+              "RedisLatency": [
+                4550,
+                122,
+                8,
+                3,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "catalog": {
+              "Allowed": 2677,
+              "Rejected": 0,
+              "Fallback": 0,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 253787,
+              "RedisLatency": [
+                2618,
+                54,
+                4,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "create": {
+              "Allowed": 6117,
+              "Rejected": 0,
+              "Fallback": 0,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 592927,
+              "RedisLatency": [
+                5965,
+                135,
+                13,
+                4,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "order_read": {
+              "Allowed": 892,
+              "Rejected": 0,
+              "Fallback": 0,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 89449,
+              "RedisLatency": [
+                865,
+                22,
+                3,
+                2,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "pay": {
+              "Allowed": 669,
+              "Rejected": 0,
+              "Fallback": 0,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 66290,
+              "RedisLatency": [
+                653,
+                13,
+                2,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "recommend": {
+              "Allowed": 0,
+              "Rejected": 0,
+              "Fallback": 0,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 0,
+              "RedisLatency": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "seatmap": {
+              "Allowed": 1784,
+              "Rejected": 0,
+              "Fallback": 0,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 200664,
+              "RedisLatency": [
+                1721,
+                51,
+                6,
+                4,
+                1,
+                0,
+                1,
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        "Database": {
+          "action": {
+            "Limit": 7,
+            "InUse": 0,
+            "Rejected": 0
+          },
+          "create": {
+            "Limit": 12,
+            "InUse": 0,
+            "Rejected": 0
+          },
+          "read": {
+            "Limit": 20,
+            "InUse": 0,
+            "Rejected": 0
+          },
+          "worker": {
+            "Limit": 1,
+            "InUse": 0,
+            "Rejected": 0
+          }
+        }
+      },
+      "RateRejected": 0,
+      "DBRejected": 0
+    },
+    {
+      "StartedAt": "2026-12-12T09:50:57.434663087Z",
+      "EndedAt": "2026-12-12T09:51:07.442560759Z",
+      "Name": "burst",
+      "Round": 1,
+      "VUs": 96,
+      "Seconds": 10.007897672,
+      "QPS": 9644.682945755043,
+      "SuccessQPS": 4203.180465932326,
+      "CreateTPS": 638.1959737527579,
+      "HTTP": {
+        "200": 35677,
+        "201": 6388,
+        "409": 7318,
+        "429": 43579,
+        "503": 3561
+      },
+      "Errors": {
+        "DATABASE_OVERLOADED": 3561,
+        "RATE_LIMITED": 43579,
+        "SEAT_UNAVAILABLE": 7318
+      },
+      "Operations": {
+        "burst_read": 53801,
+        "cancel": 5492,
+        "create": 8773,
+        "events": 1462,
+        "hot_create": 17906,
+        "order_detail": 1454,
+        "orders": 8,
+        "pay": 895,
+        "replay": 883,
+        "seatmap": 2924,
+        "showtime": 1462,
+        "showtimes": 1463
+      },
+      "OperationHTTP": {
+        "burst_read": {
+          "200": 22855,
+          "429": 30729,
+          "503": 217
+        },
+        "cancel": {
+          "200": 5367,
+          "503": 125
+        },
+        "create": {
+          "201": 6387,
+          "429": 798,
+          "503": 1588
+        },
+        "events": {
+          "200": 515,
+          "429": 947
+        },
+        "hot_create": {
+          "201": 1,
+          "409": 7318,
+          "429": 9098,
+          "503": 1489
+        },
+        "order_detail": {
+          "200": 1452,
+          "503": 2
+        },
+        "orders": {
+          "200": 4,
+          "503": 4
+        },
+        "pay": {
+          "200": 878,
+          "503": 17
+        },
+        "replay": {
+          "200": 740,
+          "429": 29,
+          "503": 114
+        },
+        "seatmap": {
+          "200": 2924
+        },
+        "showtime": {
+          "200": 478,
+          "429": 979,
+          "503": 5
+        },
+        "showtimes": {
+          "200": 464,
+          "429": 999
+        }
+      },
+      "LatencyMS": {
+        "Mean": 2.4732958244459864,
+        "P50": 0.943125,
+        "P95": 8.924083,
+        "P99": 14.290708
+      },
+      "SuccessMS": {
+        "Mean": 3.6696279836919,
+        "P50": 1.890375,
+        "P95": 10.320208,
+        "P99": 16.364667
+      },
+      "SuccessByOpMS": {
+        "burst_read": {
+          "Mean": 1.6396132665499843,
+          "P50": 1.092875,
+          "P95": 3.938625,
+          "P99": 8.68125
+        },
+        "cancel": {
+          "Mean": 7.278189105086642,
+          "P50": 6.651583,
+          "P95": 12.081583,
+          "P99": 18.850541
+        },
+        "create": {
+          "Mean": 8.755574343510254,
+          "P50": 8.067917,
+          "P95": 14.308,
+          "P99": 21.177625
+        },
+        "events": {
+          "Mean": 1.064239491262136,
+          "P50": 0.716458,
+          "P95": 2.697,
+          "P99": 4.53925
+        },
+        "hot_create": {
+          "Mean": 15.464834,
+          "P50": 15.464834,
+          "P95": 15.464834,
+          "P99": 15.464834
+        },
+        "order_detail": {
+          "Mean": 1.9931459731404966,
+          "P50": 1.658125,
+          "P95": 4.200875,
+          "P99": 7.103042
+        },
+        "orders": {
+          "Mean": 4.0350935,
+          "P50": 3.338834,
+          "P95": 6.821333,
+          "P99": 6.821333
+        },
+        "pay": {
+          "Mean": 6.714009220956717,
+          "P50": 6.095416,
+          "P95": 11.718208,
+          "P99": 17.487625
+        },
+        "replay": {
+          "Mean": 1.725770552702703,
+          "P50": 1.49175,
+          "P95": 3.503208,
+          "P99": 5.919084
+        },
+        "seatmap": {
+          "Mean": 3.4549394876881014,
+          "P50": 2.797833,
+          "P95": 7.20725,
+          "P99": 11.60175
+        },
+        "showtime": {
+          "Mean": 1.3235383640167364,
+          "P50": 0.940834,
+          "P95": 3.027042,
+          "P99": 4.999625
+        },
+        "showtimes": {
+          "Mean": 1.1315613448275867,
+          "P50": 0.746375,
+          "P95": 3.009625,
+          "P99": 5.075042
+        }
+      },
+      "OperationsMS": {
+        "burst_read": {
+          "Mean": 1.131614520975452,
+          "P50": 0.700791,
+          "P95": 3.130166,
+          "P99": 6.436959
+        },
+        "cancel": {
+          "Mean": 7.1263194517479995,
+          "P50": 6.587417,
+          "P95": 11.998584,
+          "P99": 18.710833
+        },
+        "create": {
+          "Mean": 6.544730410007982,
+          "P50": 7.124375,
+          "P95": 13.292666,
+          "P99": 20.052041
+        },
+        "events": {
+          "Mean": 0.7182399767441863,
+          "P50": 0.473916,
+          "P95": 2.034209,
+          "P99": 3.696125
+        },
+        "hot_create": {
+          "Mean": 3.2313691356528653,
+          "P50": 1.252291,
+          "P95": 9.480125,
+          "P99": 16.342167
+        },
+        "order_detail": {
+          "Mean": 1.9910472510316375,
+          "P50": 1.654458,
+          "P95": 4.200875,
+          "P99": 7.103042
+        },
+        "orders": {
+          "Mean": 2.643255125,
+          "P50": 1.717417,
+          "P95": 6.821333,
+          "P99": 6.821333
+        },
+        "pay": {
+          "Mean": 6.599268915083796,
+          "P50": 6.068292,
+          "P95": 11.608875,
+          "P99": 17.487625
+        },
+        "replay": {
+          "Mean": 1.550703523216309,
+          "P50": 1.346583,
+          "P95": 3.375667,
+          "P99": 5.794666
+        },
+        "seatmap": {
+          "Mean": 3.4549394876881014,
+          "P50": 2.797833,
+          "P95": 7.20725,
+          "P99": 11.60175
+        },
+        "showtime": {
+          "Mean": 0.7460135027359778,
+          "P50": 0.449334,
+          "P95": 2.299125,
+          "P99": 4.111959
+        },
+        "showtimes": {
+          "Mean": 0.6819211742993844,
+          "P50": 0.443167,
+          "P95": 2.052958,
+          "P99": 4.045541
+        }
+      },
+      "BusinessConflicts": 7318,
+      "SystemErrors": 0,
+      "ConflictRate": 0.0758161267262725,
+      "SystemErrorRate": 0,
+      "MySQLConnections": 39,
+      "MySQLThreadsRunning": 17,
+      "MySQLLockWaiters": 0,
+      "MySQLConnectAttempts": 28,
+      "MySQLConnectionCapDrops": 0,
+      "PoolIdleClosed": 0,
+      "MySQLLockWaits": 2,
+      "MySQLLockMS": 7,
+      "MySQLDeadlocks": 0,
+      "PoolOpen": 36,
+      "PoolInUse": 32,
+      "PoolIdle": 36,
+      "PoolMaxOpen": 40,
+      "PoolWaits": 0,
+      "AppDeadlockLogs": 0,
+      "AppLockTimeoutLogs": 0,
+      "AppRetries": 0,
+      "PoolWaitMS": 0,
+      "PoolSamples": 22,
+      "MySQLSamples": 22,
+      "CPUSamples": 10,
+      "MySQLCPUMean": 344.014,
+      "MySQLCPUPeak": 375.05,
+      "Audit": {
+        "OrderCount": 23813,
+        "ItemCount": 35813,
+        "AllocationCount": 1762,
+        "DuplicateSeats": 0,
+        "DuplicateKeys": 0,
+        "WrongHolds": 0,
+        "WrongItems": 0,
+        "WrongTotal": 0,
+        "InvalidOwner": 0,
+        "WrongTime": 0,
+        "KeysChecked": 26679,
+        "Confirmed": 6388,
+        "Paid": 878,
+        "Cancelled": 5367,
+        "Unknown": 0,
+        "UnknownPersisted": 0,
+        "Mismatches": 0
+      },
+      "Protection": {
+        "Limiter": {
+          "RedisLatencyBoundsUS": [
+            250,
+            500,
+            1000,
+            2000,
+            5000,
+            10000,
+            20000,
+            30000,
+            50000
+          ],
+          "Routes": {
+            "cancel": {
+              "Allowed": 5492,
+              "Rejected": 0,
+              "Fallback": 451,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 1577853,
+              "RedisLatency": [
+                2798,
+                1465,
+                601,
+                146,
+                29,
+                2,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "catalog": {
+              "Allowed": 24534,
+              "Rejected": 33654,
+              "Fallback": 5281,
+              "RedisErrors": 49,
+              "RedisElapsedUS": 16175958,
+              "RedisLatency": [
+                26408,
+                11284,
+                5415,
+                1874,
+                386,
+                22,
+                12,
+                51,
+                1,
+                0
+              ]
+            },
+            "create": {
+              "Allowed": 17637,
+              "Rejected": 9925,
+              "Fallback": 3361,
+              "RedisErrors": 16,
+              "RedisElapsedUS": 8059923,
+              "RedisLatency": [
+                14278,
+                6017,
+                2831,
+                872,
+                194,
+                5,
+                3,
+                16,
+                1,
+                0
+              ]
+            },
+            "order_read": {
+              "Allowed": 1462,
+              "Rejected": 0,
+              "Fallback": 241,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 398317,
+              "RedisLatency": [
+                673,
+                333,
+                158,
+                50,
+                7,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "pay": {
+              "Allowed": 895,
+              "Rejected": 0,
+              "Fallback": 177,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 236961,
+              "RedisLatency": [
+                397,
+                203,
+                89,
+                24,
+                3,
+                2,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "recommend": {
+              "Allowed": 0,
+              "Rejected": 0,
+              "Fallback": 0,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 0,
+              "RedisLatency": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "seatmap": {
+              "Allowed": 2924,
+              "Rejected": 0,
+              "Fallback": 482,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 710288,
+              "RedisLatency": [
+                1435,
+                710,
+                219,
+                67,
+                11,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        "Database": {
+          "action": {
+            "Limit": 7,
+            "InUse": 0,
+            "Rejected": 142
+          },
+          "create": {
+            "Limit": 12,
+            "InUse": 0,
+            "Rejected": 3191
+          },
+          "read": {
+            "Limit": 20,
+            "InUse": 0,
+            "Rejected": 228
+          },
+          "worker": {
+            "Limit": 1,
+            "InUse": 0,
+            "Rejected": 0
+          }
+        }
+      },
+      "RateRejected": 43579,
+      "DBRejected": 3561
+    },
+    {
+      "StartedAt": "2026-12-12T09:51:07.523746801Z",
+      "EndedAt": "2026-12-12T09:51:17.534233639Z",
+      "Name": "redis_timeout",
+      "Round": 1,
+      "VUs": 96,
+      "Seconds": 10.010486838,
+      "QPS": 10463.327278189265,
+      "SuccessQPS": 3117.530696063036,
+      "CreateTPS": 575.5963813994878,
+      "HTTP": {
+        "200": 25445,
+        "201": 5763,
+        "409": 4433,
+        "429": 68825,
+        "503": 277
+      },
+      "Errors": {
+        "DATABASE_OVERLOADED": 277,
+        "RATE_LIMITED": 68825,
+        "SEAT_UNAVAILABLE": 4433
+      },
+      "Operations": {
+        "burst_read": 53993,
+        "cancel": 4151,
+        "create": 13096,
+        "events": 2182,
+        "hot_create": 17959,
+        "order_detail": 2180,
+        "orders": 2,
+        "pay": 1611,
+        "replay": 837,
+        "seatmap": 4366,
+        "showtime": 2183,
+        "showtimes": 2183
+      },
+      "OperationHTTP": {
+        "burst_read": {
+          "200": 11599,
+          "429": 42387,
+          "503": 7
+        },
+        "cancel": {
+          "200": 4130,
+          "503": 21
+        },
+        "create": {
+          "201": 5762,
+          "429": 7216,
+          "503": 118
+        },
+        "events": {
+          "200": 361,
+          "429": 1821
+        },
+        "hot_create": {
+          "201": 1,
+          "409": 4433,
+          "429": 13409,
+          "503": 116
+        },
+        "order_detail": {
+          "200": 2180
+        },
+        "orders": {
+          "200": 2
+        },
+        "pay": {
+          "200": 1599,
+          "503": 12
+        },
+        "replay": {
+          "200": 526,
+          "429": 308,
+          "503": 3
+        },
+        "seatmap": {
+          "200": 4366
+        },
+        "showtime": {
+          "200": 328,
+          "429": 1855
+        },
+        "showtimes": {
+          "200": 354,
+          "429": 1829
+        }
+      },
+      "LatencyMS": {
+        "Mean": 1.730770057932269,
+        "P50": 0.359209,
+        "P95": 7.792875,
+        "P99": 11.698625
+      },
+      "SuccessMS": {
+        "Mean": 4.147127408997694,
+        "P50": 3.541917,
+        "P95": 10.108125,
+        "P99": 17.383166
+      },
+      "SuccessByOpMS": {
+        "burst_read": {
+          "Mean": 1.1241298744719412,
+          "P50": 0.713792,
+          "P95": 2.530583,
+          "P99": 7.936292
+        },
+        "cancel": {
+          "Mean": 6.7108681922518265,
+          "P50": 6.234125,
+          "P95": 10.54425,
+          "P99": 17.198083
+        },
+        "create": {
+          "Mean": 8.292577888753895,
+          "P50": 7.715666,
+          "P95": 12.938208,
+          "P99": 18.624333
+        },
+        "events": {
+          "Mean": 1.4026776315789473,
+          "P50": 0.652958,
+          "P95": 2.497458,
+          "P99": 31.257375
+        },
+        "hot_create": {
+          "Mean": 29.068542,
+          "P50": 29.068542,
+          "P95": 29.068542,
+          "P99": 29.068542
+        },
+        "order_detail": {
+          "Mean": 1.4193281091743122,
+          "P50": 1.186542,
+          "P95": 3.088042,
+          "P99": 4.687
+        },
+        "orders": {
+          "Mean": 22.677521,
+          "P50": 22.664334,
+          "P95": 22.690708,
+          "P99": 22.690708
+        },
+        "pay": {
+          "Mean": 6.1560370031269604,
+          "P50": 5.75825,
+          "P95": 10.052792,
+          "P99": 13.69275
+        },
+        "replay": {
+          "Mean": 1.3781546730038023,
+          "P50": 1.159083,
+          "P95": 3.061916,
+          "P99": 4.765666
+        },
+        "seatmap": {
+          "Mean": 5.859212193770035,
+          "P50": 5.02425,
+          "P95": 9.032583,
+          "P99": 34.785625
+        },
+        "showtime": {
+          "Mean": 0.9862890121951214,
+          "P50": 0.665875,
+          "P95": 2.306042,
+          "P99": 4.056041
+        },
+        "showtimes": {
+          "Mean": 2.0872573163841808,
+          "P50": 0.869458,
+          "P95": 3.154333,
+          "P99": 31.44375
+        }
+      },
+      "OperationsMS": {
+        "burst_read": {
+          "Mean": 0.5440504520771211,
+          "P50": 0.280708,
+          "P95": 1.645041,
+          "P99": 3.568
+        },
+        "cancel": {
+          "Mean": 6.6782025740785445,
+          "P50": 6.221833,
+          "P95": 10.540375,
+          "P99": 17.198083
+        },
+        "create": {
+          "Mean": 3.805430332696999,
+          "P50": 0.508167,
+          "P95": 10.977208,
+          "P99": 15.59725
+        },
+        "events": {
+          "Mean": 0.45948778735105433,
+          "P50": 0.224541,
+          "P95": 1.155292,
+          "P99": 2.660083
+        },
+        "hot_create": {
+          "Mean": 1.7792869136366143,
+          "P50": 0.3215,
+          "P95": 7.171083,
+          "P99": 10.655917
+        },
+        "order_detail": {
+          "Mean": 1.4193281091743122,
+          "P50": 1.186542,
+          "P95": 3.088042,
+          "P99": 4.687
+        },
+        "orders": {
+          "Mean": 22.677521,
+          "P50": 22.664334,
+          "P95": 22.690708,
+          "P99": 22.690708
+        },
+        "pay": {
+          "Mean": 6.1118529906890195,
+          "P50": 5.739583,
+          "P95": 10.052208,
+          "P99": 13.592792
+        },
+        "replay": {
+          "Mean": 0.9856513572281957,
+          "P50": 0.85775,
+          "P95": 2.485667,
+          "P99": 4.615833
+        },
+        "seatmap": {
+          "Mean": 5.859212193770035,
+          "P50": 5.02425,
+          "P95": 9.032583,
+          "P99": 34.785625
+        },
+        "showtime": {
+          "Mean": 0.3610567045350433,
+          "P50": 0.199542,
+          "P95": 1.08425,
+          "P99": 2.599542
+        },
+        "showtimes": {
+          "Mean": 0.5574890815391659,
+          "P50": 0.210583,
+          "P95": 1.345417,
+          "P99": 3.131791
+        }
+      },
+      "BusinessConflicts": 4433,
+      "SystemErrors": 0,
+      "ConflictRate": 0.04232263731227862,
+      "SystemErrorRate": 0,
+      "MySQLConnections": 39,
+      "MySQLThreadsRunning": 13,
+      "MySQLLockWaiters": 0,
+      "MySQLConnectAttempts": 0,
+      "MySQLConnectionCapDrops": 0,
+      "PoolIdleClosed": 0,
+      "MySQLLockWaits": 7,
+      "MySQLLockMS": 21,
+      "MySQLDeadlocks": 0,
+      "PoolOpen": 36,
+      "PoolInUse": 16,
+      "PoolIdle": 36,
+      "PoolMaxOpen": 40,
+      "PoolWaits": 0,
+      "AppDeadlockLogs": 0,
+      "AppLockTimeoutLogs": 0,
+      "AppRetries": 0,
+      "PoolWaitMS": 0,
+      "PoolSamples": 22,
+      "MySQLSamples": 22,
+      "CPUSamples": 10,
+      "MySQLCPUMean": 364.01599999999996,
+      "MySQLCPUPeak": 377.35,
+      "Audit": {
+        "OrderCount": 29576,
+        "ItemCount": 41576,
+        "AllocationCount": 3395,
+        "DuplicateSeats": 0,
+        "DuplicateKeys": 0,
+        "WrongHolds": 0,
+        "WrongItems": 0,
+        "WrongTotal": 0,
+        "InvalidOwner": 0,
+        "WrongTime": 0,
+        "KeysChecked": 31055,
+        "Confirmed": 5763,
+        "Paid": 1599,
+        "Cancelled": 4130,
+        "Unknown": 0,
+        "UnknownPersisted": 0,
+        "Mismatches": 0
+      },
+      "Protection": {
+        "Limiter": {
+          "RedisLatencyBoundsUS": [
+            250,
+            500,
+            1000,
+            2000,
+            5000,
+            10000,
+            20000,
+            30000,
+            50000
+          ],
+          "Routes": {
+            "cancel": {
+              "Allowed": 4151,
+              "Rejected": 0,
+              "Fallback": 4151,
+              "RedisErrors": 1,
+              "RedisElapsedUS": 20211,
+              "RedisLatency": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0
+              ]
+            },
+            "catalog": {
+              "Allowed": 12649,
+              "Rejected": 47892,
+              "Fallback": 50446,
+              "RedisErrors": 85,
+              "RedisElapsedUS": 1717532,
+              "RedisLatency": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                85,
+                0,
+                0
+              ]
+            },
+            "create": {
+              "Allowed": 10959,
+              "Rejected": 20933,
+              "Fallback": 31892,
+              "RedisErrors": 25,
+              "RedisElapsedUS": 505591,
+              "RedisLatency": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                25,
+                0,
+                0
+              ]
+            },
+            "order_read": {
+              "Allowed": 2182,
+              "Rejected": 0,
+              "Fallback": 2182,
+              "RedisErrors": 2,
+              "RedisElapsedUS": 40396,
+              "RedisLatency": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                2,
+                0,
+                0
+              ]
+            },
+            "pay": {
+              "Allowed": 1611,
+              "Rejected": 0,
+              "Fallback": 1611,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 0,
+              "RedisLatency": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "recommend": {
+              "Allowed": 0,
+              "Rejected": 0,
+              "Fallback": 0,
+              "RedisErrors": 0,
+              "RedisElapsedUS": 0,
+              "RedisLatency": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "seatmap": {
+              "Allowed": 4366,
+              "Rejected": 0,
+              "Fallback": 4366,
+              "RedisErrors": 4,
+              "RedisElapsedUS": 81295,
+              "RedisLatency": [
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                4,
+                0,
+                0
+              ]
+            }
+          }
+        },
+        "Database": {
+          "action": {
+            "Limit": 7,
+            "InUse": 0,
+            "Rejected": 33
+          },
+          "create": {
+            "Limit": 12,
+            "InUse": 0,
+            "Rejected": 237
+          },
+          "read": {
+            "Limit": 20,
+            "InUse": 0,
+            "Rejected": 7
+          },
+          "worker": {
+            "Limit": 1,
+            "InUse": 0,
+            "Rejected": 0
+          }
+        }
+      },
+      "RateRejected": 68825,
+      "DBRejected": 277
+    }
+  ],
+  "Expiry": {
+    "Expected": 0,
+    "Released": 0,
+    "PeakDue": 0,
+    "Seconds": 0,
+    "Rate": 0,
+    "LatencyMS": {
+      "Mean": 0,
+      "P50": 0,
+      "P95": 0,
+      "P99": 0
+    },
+    "Backlog": null
+  },
+  "Final": {
+    "OrderCount": 29576,
+    "ItemCount": 41576,
+    "AllocationCount": 3395,
+    "DuplicateSeats": 0,
+    "DuplicateKeys": 0,
+    "WrongHolds": 0,
+    "WrongItems": 0,
+    "WrongTotal": 0,
+    "InvalidOwner": 0,
+    "WrongTime": 0,
+    "KeysChecked": 0,
+    "Confirmed": 0,
+    "Paid": 0,
+    "Cancelled": 0,
+    "Unknown": 0,
+    "UnknownPersisted": 0,
+    "Mismatches": 0
+  }
+}

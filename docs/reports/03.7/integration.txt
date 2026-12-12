@@ -1,0 +1,155 @@
+原镜像全量真实依赖回归
+    monitoring_test.go:135: 一致性审计 orders=14 inventory={OrderCount:14 ItemCount:15 AllocationCount:4 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0} notifications={Terminal:4 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+--- PASS: TestComposeMonitoring (175.77s)
+    --- PASS: TestComposeMonitoring/交易和准入指标 (6.11s)
+    --- PASS: TestComposeMonitoring/Redis_故障触发告警后恢复 (54.98s)
+    --- PASS: TestComposeMonitoring/Kafka_停机_Outbox_增长后排空 (25.96s)
+    --- PASS: TestComposeMonitoring/实例停止和_MySQL_异常 (29.96s)
+    multi_instance_messaging_test.go:25: 一致性审计 orders=18 inventory={OrderCount:18 ItemCount:19 AllocationCount:4 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0} notifications={Terminal:8 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    multi_instance_messaging_test.go:68: Kafka 已确认但 SENT 被阻止后强杀 a，另一实例按原 ID 接管租约，迟到令牌被拒
+    multi_instance_messaging_test.go:76: 一致性审计 orders=19 inventory={OrderCount:19 ItemCount:20 AllocationCount:4 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0} notifications={Terminal:9 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    multi_instance_messaging_test.go:124: 通知落库、Offset 未提交的故障状态恢复：分区=0，Offset=2→3，两成员分区数=[2 1]，重复=1
+    multi_instance_load_test.go:45: 一致性审计 orders=3696 inventory={OrderCount:3696 ItemCount:3697 AllocationCount:4 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0} notifications={Terminal:3686 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    multi_instance_test.go:164: 一致性审计 orders=3696 inventory={OrderCount:3696 ItemCount:3697 AllocationCount:4 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0} notifications={Terminal:3686 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+--- PASS: TestComposeMultiInstance (116.31s)
+    --- PASS: TestComposeMultiInstance/统一入口和共享额度 (3.67s)
+    --- PASS: TestComposeMultiInstance/就绪只依赖_MySQL (15.99s)
+    --- PASS: TestComposeMultiInstance/并发交易和跳锁回收 (2.71s)
+    --- PASS: TestComposeMultiInstance/实例强杀回滚且入口续流 (3.86s)
+    --- PASS: TestComposeMultiInstance/Kafka_确认和_Offset_故障窗口 (34.13s)
+    --- PASS: TestComposeMultiInstance/同总预算单双实例 (39.04s)
+--- PASS: TestPersistence (22.42s)
+    --- PASS: TestPersistence/启动边界与结构 (2.97s)
+    --- PASS: TestPersistence/连接池配置与启动校验 (0.13s)
+    --- PASS: TestPersistence/保留已有库和失败现场 (0.77s)
+    --- PASS: TestPersistence/数据库约束与模型读写 (0.95s)
+        --- PASS: TestPersistence/数据库约束与模型读写/座位编码、排期和外键 (0.33s)
+        --- PASS: TestPersistence/数据库约束与模型读写/幂等键、时间与订单状态 (0.37s)
+        --- PASS: TestPersistence/数据库约束与模型读写/历史明细和当前占用 (0.14s)
+--- PASS: TestNotificationMigrationCommands (10.18s)
+--- PASS: TestKafkaNotifications (64.68s)
+--- PASS: TestOrderLifecycle (27.22s)
+    --- PASS: TestOrderLifecycle/http_and_history (6.43s)
+    --- PASS: TestOrderLifecycle/payment_boundary (0.29s)
+    --- PASS: TestOrderLifecycle/pay_wins_cancel (0.25s)
+    --- PASS: TestOrderLifecycle/cancel_wins_pay (0.26s)
+    --- PASS: TestOrderLifecycle/pay_wins_expire (1.75s)
+    --- PASS: TestOrderLifecycle/expire_wins_pay (0.31s)
+    --- PASS: TestOrderLifecycle/cross_deadline_waiting_for_order (1.70s)
+    --- PASS: TestOrderLifecycle/cancel_concurrent_rebook (0.27s)
+    --- PASS: TestOrderLifecycle/expire_concurrent_rebook (0.27s)
+    --- PASS: TestOrderLifecycle/rollback_and_rebook (0.29s)
+    --- PASS: TestOrderLifecycle/real_deadlock (0.30s)
+    --- PASS: TestOrderLifecycle/real_lock_timeout (3.39s)
+    --- PASS: TestOrderLifecycle/commit_recovery (0.44s)
+        --- PASS: TestOrderLifecycle/commit_recovery/committed (0.01s)
+        --- PASS: TestOrderLifecycle/commit_recovery/pending (0.02s)
+        --- PASS: TestOrderLifecycle/commit_recovery/competing_terminal (0.01s)
+    --- PASS: TestOrderLifecycle/duplicate_workers (0.27s)
+    --- PASS: TestOrderLifecycle/worker_error_and_cursor (0.31s)
+    --- PASS: TestOrderLifecycle/restart_and_shutdown (4.35s)
+    --- PASS: TestOrderLifecycle/explain (0.27s)
+--- PASS: TestOrderReservation (23.10s)
+    --- PASS: TestOrderReservation/actual_server (4.23s)
+    --- PASS: TestOrderReservation/same_seat (0.44s)
+    --- PASS: TestOrderReservation/overlap_disjoint_and_lock_order (0.33s)
+    --- PASS: TestOrderReservation/showtime_shared_lock (0.29s)
+    --- PASS: TestOrderReservation/window_crossed_during_wait (2.27s)
+    --- PASS: TestOrderReservation/concurrent_idempotency (0.34s)
+    --- PASS: TestOrderReservation/rollback_and_amount (0.28s)
+    --- PASS: TestOrderReservation/actual_deadlock_1213 (0.31s)
+    --- PASS: TestOrderReservation/actual_lock_timeout_1205 (3.47s)
+    --- PASS: TestOrderReservation/lost_commit_ack (0.27s)
+        --- PASS: TestOrderReservation/lost_commit_ack/committed (0.01s)
+        --- PASS: TestOrderReservation/lost_commit_ack/rolled-back (0.02s)
+    --- PASS: TestOrderReservation/commit_budget (5.23s)
+    recommendations_test.go:149: 一致性审计 orders=45 inventory={OrderCount:45 ItemCount:51 AllocationCount:10 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0} notifications={Terminal:33 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+--- PASS: TestComposeRecommendations (72.32s)
+--- PASS: TestRedisSeatQuery (23.18s)
+    --- PASS: TestRedisSeatQuery/实际HTTP配置与计数 (7.47s)
+    --- PASS: TestRedisSeatQuery/正负缓存、分页与损坏数据 (2.02s)
+    --- PASS: TestRedisSeatQuery/快照回填交错、归属核对与回源旁路 (0.87s)
+    --- PASS: TestRedisSeatQuery/售卖开关裁剪缓存年龄 (0.96s)
+    --- PASS: TestRedisSeatQuery/Redis故障、同键合并、异键快速拒绝和恢复 (2.89s)
+--- PASS: TestSeatQuery (12.42s)
+    --- PASS: TestSeatQuery/演示导入和实际HTTP调用 (1.19s)
+    --- PASS: TestSeatQuery/查询边界状态和执行计划 (0.37s)
+--- PASS: TestTrafficProtection (16.14s)
+    --- PASS: TestTrafficProtection/本地令牌桶突发及RetryAfter (0.24s)
+    --- PASS: TestTrafficProtection/双实例共享Lua额度和场次隔离 (9.78s)
+    --- PASS: TestTrafficProtection/小池压满时支付取消继续且取消不残留 (0.30s)
+ok  	github.com/Zhang02xin/SeatFlow/tests/integration	564.213s
+
+优化后单双实例与通知回归及恢复计时
+    multi_instance_messaging_test.go:25: 一致性审计 orders=18 inventory={OrderCount:18 ItemCount:19 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:8 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    multi_instance_messaging_test.go:68: Kafka 已确认但 SENT 被阻止后强杀 a，另一实例按原 ID 接管租约，迟到令牌被拒
+    multi_instance_messaging_test.go:76: 一致性审计 orders=19 inventory={OrderCount:19 ItemCount:20 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:9 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    multi_instance_messaging_test.go:124: 通知落库、Offset 未提交的故障状态恢复：分区=0，Offset=2→3，两成员分区数=[2 1]，重复=1
+    multi_instance_load_test.go:45: 一致性审计 orders=2918 inventory={OrderCount:2918 ItemCount:2919 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:2908 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    multi_instance_test.go:164: 一致性审计 orders=2918 inventory={OrderCount:2918 ItemCount:2919 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:2908 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+--- PASS: TestComposeMultiInstance (111.93s)
+    --- PASS: TestComposeMultiInstance/统一入口和共享额度 (3.01s)
+    --- PASS: TestComposeMultiInstance/就绪只依赖_MySQL (16.91s)
+    --- PASS: TestComposeMultiInstance/并发交易和跳锁回收 (1.88s)
+    --- PASS: TestComposeMultiInstance/实例强杀回滚且入口续流 (3.97s)
+    --- PASS: TestComposeMultiInstance/Kafka_确认和_Offset_故障窗口 (44.58s)
+    --- PASS: TestComposeMultiInstance/同总预算单双实例 (24.14s)
+--- PASS: TestKafkaNotifications (51.87s)
+    recovery_test.go:73: 一致性审计 orders=12 inventory={OrderCount:12 ItemCount:13 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:2 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    recovery_test.go:84: 一致性审计 orders=42 inventory={OrderCount:42 ItemCount:43 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:32 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    recovery_test.go:122: 一致性审计 orders=103 inventory={OrderCount:103 ItemCount:104 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:93 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    recovery_test.go:138: 一致性审计 orders=104 inventory={OrderCount:104 ItemCount:105 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:94 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+--- PASS: TestRecoveryTimeline (116.45s)
+ok  	github.com/Zhang02xin/SeatFlow/tests/integration	280.688s
+
+最大座位图和恢复复测
+    capacity_http_test.go:283: 一致性审计 orders=452 inventory={OrderCount:452 ItemCount:453 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:442 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_http_test.go:254: 一致性审计 orders=3075 inventory={OrderCount:3075 ItemCount:3076 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:3065 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_http_test.go:254: 一致性审计 orders=6140 inventory={OrderCount:6140 ItemCount:6141 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:6130 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_http_test.go:254: 一致性审计 orders=9061 inventory={OrderCount:9061 ItemCount:9062 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:9051 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+--- PASS: TestCapacityHTTP (106.84s)
+    --- PASS: TestCapacityHTTP/large (106.84s)
+    recovery_test.go:73: 一致性审计 orders=12 inventory={OrderCount:12 ItemCount:13 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:2 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    recovery_test.go:84: 一致性审计 orders=42 inventory={OrderCount:42 ItemCount:43 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:32 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    recovery_test.go:122: 一致性审计 orders=103 inventory={OrderCount:103 ItemCount:104 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:93 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    recovery_test.go:138: 一致性审计 orders=104 inventory={OrderCount:104 ItemCount:105 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:94 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+--- PASS: TestRecoveryTimeline (111.26s)
+ok  	github.com/Zhang02xin/SeatFlow/tests/integration	218.737s
+
+原网关三次测试在第一轮复现失败
+    recovery_test.go:190: 轮 1 持有读额度 18/18，溢出请求 503，后端拒绝 2 次，立即取消 200
+--- FAIL: TestGatewayAdmission (24.07s)
+FAIL
+FAIL	github.com/Zhang02xin/SeatFlow/tests/integration	24.525s
+FAIL
+
+更新网关后的三轮准入隔离
+    recovery_test.go:190: 轮 1 持有读额度 18/18，溢出请求 503，后端拒绝 1 次，立即取消 200
+    recovery_test.go:190: 轮 2 持有读额度 18/18，溢出请求 503，后端拒绝 1 次，立即取消 200
+    recovery_test.go:190: 轮 3 持有读额度 18/18，溢出请求 503，后端拒绝 1 次，立即取消 200
+    recovery_test.go:201: 一致性审计 orders=13 inventory={OrderCount:13 ItemCount:14 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:3 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+--- PASS: TestGatewayAdmission (24.24s)
+ok  	github.com/Zhang02xin/SeatFlow/tests/integration	24.802s
+
+独立固定积压实验
+    capacity_test.go:157: 一致性审计 orders=910 inventory={OrderCount:910 ItemCount:911 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:900 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=1810 inventory={OrderCount:1810 ItemCount:1811 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:1800 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=2710 inventory={OrderCount:2710 ItemCount:2711 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:2700 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=3610 inventory={OrderCount:3610 ItemCount:3611 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:3600 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=4510 inventory={OrderCount:4510 ItemCount:4511 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:4500 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=5410 inventory={OrderCount:5410 ItemCount:5411 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:5400 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=6310 inventory={OrderCount:6310 ItemCount:6311 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:6300 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=7210 inventory={OrderCount:7210 ItemCount:7211 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:7200 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=8110 inventory={OrderCount:8110 ItemCount:8111 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:8100 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=9010 inventory={OrderCount:9010 ItemCount:9011 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:9000 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=9910 inventory={OrderCount:9910 ItemCount:9911 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:9900 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=10810 inventory={OrderCount:10810 ItemCount:10811 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:10800 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=11710 inventory={OrderCount:11710 ItemCount:11711 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:11700 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=12610 inventory={OrderCount:12610 ItemCount:12611 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:12600 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=13510 inventory={OrderCount:13510 ItemCount:13511 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:13500 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=14410 inventory={OrderCount:14410 ItemCount:14411 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:14400 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=15310 inventory={OrderCount:15310 ItemCount:15311 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:15300 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+    capacity_test.go:157: 一致性审计 orders=16210 inventory={OrderCount:16210 ItemCount:16211 AllocationCount:3 DuplicateSeats:0 DuplicateKeys:0 WrongHolds:0 WrongItems:0 WrongTotal:0 InvalidOwner:0 WrongTime:0} notifications={Terminal:16200 MissingDurable:0 Unnotified:0 OutboxMismatch:0 NotificationMismatch:0}
+--- PASS: TestCapacityBacklog (126.45s)
+ok  	github.com/Zhang02xin/SeatFlow/tests/integration	127.236s
+

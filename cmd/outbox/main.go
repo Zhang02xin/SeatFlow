@@ -7,11 +7,14 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"log/slog"
+	"net"
 	"os"
 	"time"
 
 	"github.com/Zhang02xin/SeatFlow/internal/config"
 	"github.com/Zhang02xin/SeatFlow/internal/messaging"
+	"github.com/Zhang02xin/SeatFlow/internal/observability"
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
 )
 
@@ -23,8 +26,34 @@ func main() {
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := run(ctx, flag.Arg(0), *event, *partition, *offset, *since); err != nil {
+	action := flag.Arg(0)
+	err := run(ctx, action, *event, *partition, *offset, *since)
+	if action == "replay" && os.Getenv("SEATFLOW_METRICS_ADDR") != "" {
+		reportReplay(err)
+	}
+	if err != nil {
 		log.Fatal(err)
+	}
+}
+
+// 采样器中断不改变回放结果，原有命令日志仍记录操作结果。
+func reportReplay(replayErr error) {
+	conn, err := net.DialUnix("unixgram", nil, &net.UnixAddr{Name: observability.ObserverSocket, Net: "unixgram"})
+	if err != nil {
+		slog.Warn("无法上报回放指标", "error", err)
+		return
+	}
+	defer conn.Close()
+	result := "replay: success"
+	if replayErr != nil {
+		result = "replay: error"
+	}
+	if err := conn.SetWriteDeadline(time.Now().Add(100 * time.Millisecond)); err != nil {
+		slog.Warn("无法设置回放指标上报时限", "error", err)
+		return
+	}
+	if _, err := conn.Write([]byte(result)); err != nil {
+		slog.Warn("无法上报回放指标", "error", err)
 	}
 }
 

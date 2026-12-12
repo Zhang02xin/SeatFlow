@@ -15,20 +15,26 @@ const (
 )
 
 type Config struct {
-	HTTPAddr          string
-	MySQLDSN          string
-	MySQLInitSchema   bool
-	MySQLMaxOpenConns int
-	MySQLMaxIdleConns int
-	DevReservation    bool
-	LoadMetrics       bool
-	RedisAddr         string
-	RedisPassword     string
-	QueryMaxInFlight  int
-	Traffic           traffic.Config
-	Notifications     bool
-	KafkaBrokers      []string
-	KafkaPrefix       string
+	HTTPAddr                       string
+	MySQLDSN                       string
+	MySQLInitSchema                bool
+	MySQLMaxOpenConns              int
+	MySQLMaxIdleConns              int
+	DevReservation                 bool
+	LoadMetrics                    bool
+	RedisAddr                      string
+	RedisPassword                  string
+	QueryMaxInFlight               int
+	RecommendationSlots            int
+	CommitBatch, NotificationSlots int
+	Traffic                        traffic.Config
+	Notifications                  bool
+	KafkaBrokers                   []string
+	KafkaPrefix                    string
+	ProxyDemo                      bool
+	ProxySecret                    string
+	Instance                       string
+	DBTotal                        int
 }
 
 func Load() (Config, error) {
@@ -40,6 +46,22 @@ func Load() (Config, error) {
 	maxOpen, err := connectionLimit("MYSQL_MAX_OPEN_CONNS", defaultMySQLMaxOpenConns)
 	if err != nil {
 		return Config{}, err
+	}
+	proxyDemo := os.Getenv("SEATFLOW_PROXY_DEMO") == "true"
+	secret, instance := os.Getenv("SEATFLOW_PROXY_SECRET"), os.Getenv("SEATFLOW_INSTANCE")
+	var total int
+	if proxyDemo {
+		const safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+		if len(secret) < 32 || len(secret) > 128 || strings.Trim(secret, safe) != "" {
+			return Config{}, fmt.Errorf("代理演示要求 32 到 128 位安全字符的 SEATFLOW_PROXY_SECRET")
+		}
+		if len(instance) == 0 || len(instance) > 24 || strings.Trim(instance, safe) != "" {
+			return Config{}, fmt.Errorf("代理演示要求有效的 SEATFLOW_INSTANCE")
+		}
+		total, maxOpen, err = deploymentPool()
+		if err != nil {
+			return Config{}, err
+		}
 	}
 	idleDefault := defaultMySQLMaxIdleConns
 	if maxOpen > 0 {
@@ -63,6 +85,18 @@ func Load() (Config, error) {
 	if queryMax == 0 || (maxOpen > 0 && queryMax > maxOpen) {
 		return Config{}, fmt.Errorf("SEATFLOW_QUERY_MAX_INFLIGHT 必须为正整数且不得超过 MySQL 连接上限")
 	}
+	slots, err := connectionLimit("SEATFLOW_RECOMMEND_SLOTS", 2)
+	if err != nil || slots < 1 || slots > 16 {
+		return Config{}, fmt.Errorf("SEATFLOW_RECOMMEND_SLOTS 必须为 1 至 16")
+	}
+	batch, err := connectionLimit("KAFKA_COMMIT_BATCH", 16)
+	if err != nil || batch < 1 || batch > 16 {
+		return Config{}, fmt.Errorf("KAFKA_COMMIT_BATCH 必须为 1 至 16")
+	}
+	jobs, err := connectionLimit("SEATFLOW_NOTIFICATION_SLOTS", 2)
+	if err != nil || jobs < 1 || jobs > 2 {
+		return Config{}, fmt.Errorf("SEATFLOW_NOTIFICATION_SLOTS 必须为 1 或 2")
+	}
 	redisAddr := os.Getenv("REDIS_ADDR")
 	limits, err := trafficConfig(redisAddr != "")
 	if err != nil {
@@ -74,21 +108,47 @@ func Load() (Config, error) {
 	}
 
 	return Config{
-		HTTPAddr:          addr,
-		MySQLDSN:          os.Getenv("MYSQL_DSN"),
-		MySQLMaxOpenConns: maxOpen,
-		MySQLMaxIdleConns: maxIdle,
-		MySQLInitSchema:   os.Getenv("MYSQL_INIT_SCHEMA") == "true",
-		DevReservation:    os.Getenv("SEATFLOW_DEV_RESERVATION") == "true",
-		LoadMetrics:       os.Getenv("SEATFLOW_LOAD_METRICS") == "true",
-		RedisAddr:         redisAddr,
-		RedisPassword:     os.Getenv("REDIS_PASSWORD"),
-		QueryMaxInFlight:  queryMax,
-		Traffic:           limits,
-		Notifications:     os.Getenv("SEATFLOW_NOTIFICATIONS") == "true",
-		KafkaBrokers:      brokers,
-		KafkaPrefix:       prefix,
+		HTTPAddr:            addr,
+		MySQLDSN:            os.Getenv("MYSQL_DSN"),
+		MySQLMaxOpenConns:   maxOpen,
+		MySQLMaxIdleConns:   maxIdle,
+		MySQLInitSchema:     os.Getenv("MYSQL_INIT_SCHEMA") == "true",
+		DevReservation:      os.Getenv("SEATFLOW_DEV_RESERVATION") == "true",
+		LoadMetrics:         os.Getenv("SEATFLOW_LOAD_METRICS") == "true",
+		RedisAddr:           redisAddr,
+		RedisPassword:       os.Getenv("REDIS_PASSWORD"),
+		QueryMaxInFlight:    queryMax,
+		RecommendationSlots: slots,
+		CommitBatch:         batch,
+		NotificationSlots:   jobs,
+		Traffic:             limits,
+		Notifications:       os.Getenv("SEATFLOW_NOTIFICATIONS") == "true",
+		KafkaBrokers:        brokers,
+		KafkaPrefix:         prefix,
+		ProxyDemo:           proxyDemo,
+		ProxySecret:         secret,
+		Instance:            instance,
+		DBTotal:             total,
 	}, nil
+}
+
+func deploymentPool() (int, int, error) {
+	total, err := connectionLimit("SEATFLOW_DB_TOTAL", 100)
+	if err != nil {
+		return 0, 0, err
+	}
+	reserved, err := connectionLimit("SEATFLOW_DB_RESERVED", 20)
+	if err != nil {
+		return 0, 0, err
+	}
+	replicas, err := connectionLimit("SEATFLOW_DB_REPLICAS", 2)
+	if err != nil {
+		return 0, 0, err
+	}
+	if reserved < 2 || total <= reserved || replicas < 1 || replicas > 64 || (total-reserved)/replicas < 5 {
+		return 0, 0, fmt.Errorf("数据库总预算须为管理连接预留至少 2 个名额，并为每实例分配至少 5 个连接")
+	}
+	return total, (total - reserved) / replicas, nil
 }
 
 func KafkaConfig() ([]string, string, error) {

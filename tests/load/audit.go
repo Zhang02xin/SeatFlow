@@ -11,10 +11,9 @@ import (
 )
 
 type auditResult struct {
-	OrderCount, ItemCount, AllocationCount                                          int
-	DuplicateSeats, DuplicateKeys, WrongHolds, WrongItems, WrongTotal, InvalidOwner int
-	KeysChecked, Confirmed, Paid, Cancelled, Unknown, UnknownPersisted, Mismatches  int
-	Notifications                                                                   *repository.NotificationAudit `json:",omitempty"`
+	repository.InventoryAudit
+	KeysChecked, Confirmed, Paid, Cancelled, Unknown, UnknownPersisted, Mismatches int
+	Notifications                                                                  *repository.NotificationAudit `json:",omitempty"`
 }
 
 func (h *harness) audit(ctx context.Context, prefix string, w *workload) (auditResult, error) {
@@ -31,27 +30,7 @@ func (h *harness) audit(ctx context.Context, prefix string, w *workload) (auditR
 		return result, err
 	}
 	defer tx.Rollback()
-	err = tx.QueryRowContext(ctx, `
-		SELECT COUNT(*),
-			COALESCE(SUM(COALESCE(i.n,0) <> o.seat_count),0),
-			COALESCE(SUM(COALESCE(i.total,0) <> o.total_minor),0),
-			COALESCE(SUM(COALESCE(a.n,0) <> CASE
-				WHEN o.status IN ('PENDING_PAYMENT','PAID') THEN o.seat_count ELSE 0 END),0)
-		FROM orders o
-		LEFT JOIN (SELECT order_id,COUNT(*) n,SUM(unit_price_minor) total FROM order_items GROUP BY order_id) i ON i.order_id=o.id
-		LEFT JOIN (SELECT order_id,COUNT(*) n FROM seat_allocations GROUP BY order_id) a ON a.order_id=o.id`).
-		Scan(&result.OrderCount, &result.WrongItems, &result.WrongTotal, &result.WrongHolds)
-	if err != nil {
-		return result, err
-	}
-	err = tx.QueryRowContext(ctx, `SELECT
-		(SELECT COUNT(*) FROM order_items),
-		(SELECT COUNT(*) FROM seat_allocations),
-		(SELECT COUNT(*) FROM (SELECT 1 FROM seat_allocations GROUP BY showtime_id,seat_id HAVING COUNT(*)>1) d),
-		(SELECT COUNT(*) FROM (SELECT 1 FROM orders GROUP BY buyer_id,request_key HAVING COUNT(*)>1) d),
-		(SELECT COUNT(*) FROM seat_allocations a LEFT JOIN order_items i
-			ON i.order_id=a.order_id AND i.showtime_id=a.showtime_id AND i.seat_id=a.seat_id WHERE i.order_id IS NULL)`).
-		Scan(&result.ItemCount, &result.AllocationCount, &result.DuplicateSeats, &result.DuplicateKeys, &result.InvalidOwner)
+	result.InventoryAudit, err = repository.AuditInventory(ctx, tx)
 	if err != nil {
 		return result, err
 	}
@@ -71,7 +50,7 @@ func (h *harness) audit(ctx context.Context, prefix string, w *workload) (auditR
 			return result, fmt.Errorf("通知一致性检查失败: %+v", notifications)
 		}
 	}
-	if result.DuplicateSeats+result.DuplicateKeys+result.WrongHolds+result.WrongItems+result.WrongTotal+result.InvalidOwner+result.Mismatches != 0 {
+	if result.DuplicateSeats+result.DuplicateKeys+result.WrongHolds+result.WrongItems+result.WrongTotal+result.InvalidOwner+result.WrongTime+result.Mismatches != 0 {
 		return result, fmt.Errorf("一致性检查失败: %+v", result)
 	}
 	return result, tx.Commit()

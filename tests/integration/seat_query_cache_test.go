@@ -224,15 +224,35 @@ func TestRedisSeatQuery(t *testing.T) {
 		assertEqual(t, "等待者取消", true, errors.Is(<-leader, context.Canceled))
 		router := gin.New()
 		handler.RegisterSeatQueries(router, queries)
+		handler.RegisterRecommendations(router, queries, nil, 1)
 		refused := httptest.NewRecorder()
 		router.ServeHTTP(refused, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/showtimes/102/seats", nil))
 		assertEqual(t, "异键回源超限 HTTP", http.StatusServiceUnavailable, refused.Code)
 		checkQueryError(t, refused.Body.Bytes(), "DATABASE_OVERLOADED")
+		// 推荐与普通座位图共用回源许可。另一个场次无法绕过读准入。
+		read := func(show string) *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/showtimes/"+show+"/recommendations?count=1", nil))
+			return w
+		}
+		rejected := read("102")
+		assertEqual(t, "推荐回源超限", 503, rejected.Code)
+		checkQueryError(t, rejected.Body.Bytes(), "DATABASE_OVERLOADED")
+		joined := make(chan *httptest.ResponseRecorder, 1)
+		go func() { joined <- read("101") }()
+		waitForCacheCondition(t, time.Second, func() bool {
+			return queries.QueryStats()["seatmap"].Coalesced == 2
+		})
+		busy := read("101")
+		assertEqual(t, "计算许可耗尽", 503, busy.Code)
+		checkQueryError(t, busy.Body.Bytes(), "RECOMMENDATION_BUSY")
+		assertEqual(t, "计算繁忙重试时间", "1", busy.Header().Get("Retry-After"))
 		unblock()
 		requireOK(t, <-follower)
+		assertEqual(t, "合并推荐完成", 200, (<-joined).Code)
 		stats := queries.QueryStats()["seatmap"]
 		assertEqual(t, "合并回源次数", uint64(1), stats.OriginQueries)
-		assertEqual(t, "拒绝次数", uint64(1), stats.Rejected)
+		assertEqual(t, "拒绝次数", uint64(2), stats.Rejected)
 		if stats.RedisErrors == 0 || stats.Bypasses == 0 {
 			t.Fatalf("Redis 错误或旁路未计数: %+v", stats)
 		}

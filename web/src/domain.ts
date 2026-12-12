@@ -25,7 +25,7 @@ export function dateTime(value: string, zone: string) {
 export function seatLabel(seat: { section_code: string; row_code: string; seat_label: string }) {
   return seat.section_code + ' 区 ' + seat.row_code + ' 排 ' + seat.seat_label + ' 座'
 }
-export type PendingReservation = { buyer: ID; showtime: ID; seats: ID[]; key: string }
+export type PendingReservation = { buyer: ID; showtime: ID; seats: ID[]; key: string; quote?: string }
 function intentKey(buyer: ID, showtime: ID) { return 'seatflow:reservation:' + buyer + ':' + showtime }
 type IntentStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 export function readIntent(storage: IntentStorage, buyer: ID, showtime: ID): PendingReservation | null {
@@ -34,6 +34,7 @@ export function readIntent(storage: IntentStorage, buyer: ID, showtime: ID): Pen
   try {
     const data = JSON.parse(raw) as PendingReservation
     if (data?.buyer === buyer && data.showtime === showtime && /^[A-Za-z0-9_-]{1,64}$/.test(data.key) &&
+      (data.quote === undefined || (typeof data.quote === 'string' && /^[A-Z]{3}:[0-9]{1,20}$/.test(data.quote))) &&
       Array.isArray(data.seats) && data.seats.length >= 1 && data.seats.length <= 8 &&
       new Set(data.seats).size === data.seats.length &&
       data.seats.every(id => typeof id === 'string' && /^[1-9][0-9]{0,19}$/.test(id))) return data

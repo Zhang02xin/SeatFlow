@@ -1,0 +1,79 @@
+groups:
+  - name: seatflow
+    rules:
+      - alert: SeatFlowInstanceUnavailable
+        expr: (up{job="seatflow"} == 0) or (seatflow_ready{job="seatflow"} == 0)
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "SeatFlow 实例 {{ $labels.instance }} 不可用或未就绪"
+
+      - alert: SeatFlowErrorRateHigh
+        expr: |
+          (sum(rate(seatflow_http_requests_total{route=~"/api/.*",code=~"5.."}[1m])) /
+          clamp_min(sum(rate(seatflow_http_requests_total{route=~"/api/.*"}[1m])), 0.001) > 0.05)
+          and (sum(increase(seatflow_http_requests_total{route=~"/api/.*"}[1m])) > 30)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API 5xx 比例超过 5%，且一分钟请求量超过 30"
+
+      - alert: SeatFlowDatabaseSaturated
+        expr: |
+          ((seatflow_db_pool_connections{state="in_use"} / ignoring(state)
+            clamp_min(seatflow_db_pool_connections{state="limit"},1)) > 0.85)
+          or ((seatflow_db_admission_in_use / seatflow_db_admission_limit) > 0.85)
+          or (rate(seatflow_db_admission_total{event="rejected"}[1m]) > 1)
+          or (seatflow_dependency_up{dependency="mysql"} == 0)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "数据库连接、准入持续饱和或 MySQL 探测失败"
+
+      - alert: SeatFlowRedisDegraded
+        expr: |
+          (seatflow_dependency_up{dependency="redis"} == 0)
+          or (sum by (instance) (rate(seatflow_limiter_total{event="fallback"}[1m])) > 1)
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Redis 持续不可达或限流降级"
+
+      - alert: SeatFlowOutboxStalled
+        expr: (seatflow_outbox_oldest_seconds > 30) or (seatflow_outbox_pending > 1000)
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox 最老事件超过 30 秒或待投递超过 1000 条"
+
+      - alert: SeatFlowKafkaLagGrowing
+        expr: |
+          ((seatflow_kafka_group_lag_total_records > 50)
+          and (delta(seatflow_kafka_group_lag_total_records[1m]) > 10))
+          or (seatflow_dependency_up{dependency=~"kafka|kafka_group"} == 0)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Kafka 积压持续上升或采样不可用"
+
+      - alert: SeatFlowExpiryDelayed
+        expr: seatflow_expiry_oldest_seconds > 10
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "最早待释放订单超过到期时间 10 秒"
+
+      - alert: SeatFlowObserverUnavailable
+        expr: up{job="seatflow-dependencies"} == 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "共享依赖采样器不可达"

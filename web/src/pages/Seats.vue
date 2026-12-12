@@ -5,7 +5,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, canRetryReservation, errorText } from '../api'
 import { clearIntent, dateTime, layoutSeats, money, readIntent, saveIntent, seatLabel, seatStatus, type PendingReservation } from '../domain'
 import { buyer } from '../identity'
-import type { ID, Seat, SeatMap, SeatStatus, ShowtimeDetail } from '../types'
+import SeatAdvisor from './SeatAdvisor.vue'
+import type { Choice, ID, Seat, SeatMap, SeatStatus, ShowtimeDetail } from '../types'
 
 const route = useRoute()
 const router = useRouter()
@@ -22,6 +23,8 @@ const bookingIssue = ref('')
 const changeNotice = ref('')
 const pending = ref<PendingReservation | null>(readIntent(sessionStorage, owner, id))
 const selection = ref<ID[]>(pending.value?.seats.slice() ?? [])
+const recommendation = ref<Choice>()
+const searching = ref(false)
 const section = ref('')
 const zoom = ref(1)
 const states: (SeatStatus | 'SELECTED')[] = ['AVAILABLE', 'HELD', 'SOLD', 'DISABLED', 'SELECTED']
@@ -53,9 +56,15 @@ async function refresh(freshRead = false) {
   try {
     const fresh = await api.seats(id, controller.signal, freshRead)
     if (controller.signal.aborted) return
+    const currencyChanged = map.value && map.value.currency !== fresh.currency
     map.value = fresh
     if (!groups.value.some(group => group.code === section.value)) section.value = groups.value[0]?.code ?? ''
     if (!pending.value) {
+      if (recommendation.value && (currencyChanged || !matchesMap(recommendation.value))) {
+        recommendation.value = undefined
+        selection.value = []
+        changeNotice.value = '推荐座位的状态或价格已变化，请重新推荐。'
+      }
       const clean = selection.value.filter(seat => byId.value.get(seat)?.selectable)
       if (clean.length < selection.value.length) changeNotice.value = '座位状态有变化，已移除不可选的座位。'
       selection.value = clean
@@ -82,8 +91,31 @@ async function loadShow() {
     }
   } catch { /* 座位查询独立呈现可恢复错误。 */ }
 }
+function matchesMap(choice: Choice) {
+  return choice.seats.every(seat => {
+    const current = byId.value.get(seat.seat_id)
+    return current?.selectable && current.price_minor === seat.price_minor
+  })
+}
+function applyChoice(choice?: Choice) {
+  if (busy.value || pending.value) return
+  recommendation.value = undefined
+  changeNotice.value = ''
+  bookingIssue.value = ''
+  selection.value = []
+  if (!choice) return
+  if (!matchesMap(choice)) {
+    changeNotice.value = '座位图和推荐快照不一致，正在刷新，请重新推荐。'
+    void refresh(true)
+    return
+  }
+  section.value = choice.seats[0].section_code
+  recommendation.value = choice
+  selection.value = choice.seats.map(seat => seat.seat_id)
+}
 function choose(seat: Seat) {
-  if (pending.value || busy.value || !seat.selectable) return
+  if (pending.value || busy.value || searching.value || !seat.selectable) return
+  recommendation.value = undefined
   changeNotice.value = ''
   bookingIssue.value = ''
   if (selection.value.includes(seat.seat_id)) remove(seat.seat_id)
@@ -91,14 +123,17 @@ function choose(seat: Seat) {
   else selection.value = [...selection.value, seat.seat_id]
 }
 function remove(seat: ID) {
-  if (!pending.value && !busy.value) selection.value = selection.value.filter(value => value !== seat)
+  if (pending.value || busy.value || searching.value) return
+  recommendation.value = undefined
+  selection.value = selection.value.filter(value => value !== seat)
 }
 async function submit() {
-  if (busy.value || (!pending.value && (!selection.value.length || !map.value?.sale_open))) return
+  if (searching.value || busy.value || refreshing.value || (!pending.value && (!selection.value.length || !map.value?.sale_open))) return
   bookingIssue.value = ''
   let intent = pending.value
   if (!intent) {
-    intent = { buyer: owner, showtime: id, seats: selection.value.slice(), key: crypto.randomUUID() }
+    intent = { buyer: owner, showtime: id, seats: selection.value.slice(), key: crypto.randomUUID(),
+      quote: recommendation.value ? currency.value + ':' + recommendation.value.total_minor : undefined }
     try { saveIntent(sessionStorage, intent) } catch {
       bookingIssue.value = '浏览器无法保存重试信息，请检查站点存储权限后重新提交。'
       return
@@ -107,7 +142,7 @@ async function submit() {
   }
   busy.value = true
   try {
-    const order = await api.reserve(intent.buyer, intent.showtime, intent.seats, intent.key)
+    const order = await api.reserve(intent.buyer, intent.showtime, intent.seats, intent.key, intent.quote)
     clearIntent(sessionStorage, intent)
     pending.value = null
     if (!controller.signal.aborted) await router.push('/orders/' + order.id)
@@ -118,7 +153,14 @@ async function submit() {
     }
     if (!controller.signal.aborted) {
       bookingIssue.value = errorText(failure)
-      if (!pending.value) void refresh(true)
+      if (!pending.value) {
+        if (recommendation.value) {
+          recommendation.value = undefined
+          selection.value = []
+          changeNotice.value = '请重新推荐或手动选择其他座位。'
+        }
+        void refresh(true)
+      }
     }
   } finally { busy.value = false }
 }
@@ -150,6 +192,8 @@ onUnmounted(() => { clearInterval(poll); controller.abort() })
         <p v-if="!map && refreshing" class="notice" role="status">正在加载座位图…</p>
         <p v-else-if="map && !groups.length" class="notice">该场次暂无座位库存。</p>
         <template v-if="map && groups.length">
+          <SeatAdvisor v-if="map.sale_open" :key="map.currency" :map="map" :sections="groups.map(group => group.code)" :active="recommendation"
+            :disabled="!!pending || busy || refreshing" :signal="controller.signal" @select="applyChoice" @searching="searching = $event" />
           <div class="map-tools">
             <div class="zones" aria-label="影厅区域">
               <button v-for="band in priceBands" :key="band.code" :aria-pressed="section === band.code" class="zone" @click="section = band.code">{{ band.code }} 区 <span>{{ band.price }}</span></button>
@@ -174,7 +218,7 @@ onUnmounted(() => { clearInterval(poll); controller.abort() })
                       :aria-label="seatLabel(seat) + '，' + seatStatus[seat.status]"
                       :title="seatLabel(seat) + ' · ' + money(seat.price_minor, currency)"
                       :aria-pressed="selection.includes(seat.seat_id)"
-                      :disabled="!seat.selectable || busy || !!pending" @click="choose(seat)">{{ seat.seat_label }}</button>
+                      :disabled="!seat.selectable || busy || searching || !!pending" @click="choose(seat)">{{ seat.seat_label }}</button>
                   </div>
                 </div>
               </div>
@@ -197,7 +241,7 @@ onUnmounted(() => { clearInterval(poll); controller.abort() })
         <p v-if="bookingIssue" class="notice error" role="alert" data-test="booking-error">{{ bookingIssue }}</p>
         <p v-if="pending && !busy" class="notice" data-test="pending-intent">原购票请求已保留。重试时会提交同一组座位及同一请求键。</p>
         <div class="summary-total"><span>预估合计</span><strong>{{ map ? money(subtotal.toString(), currency) : '—' }}</strong></div>
-        <button class="button primary wide" :disabled="busy || (!pending && (!selection.length || !map?.sale_open))" @click="submit">
+        <button class="button primary wide" :disabled="busy || refreshing || searching || (!pending && (!selection.length || !map?.sale_open))" @click="submit">
           {{ busy ? '正在确认…' : pending ? '重试原请求' : '确认选座' }} <ArrowRight :size="18" />
         </button>
         <p class="fine-print">座位图展示实时查询结果，成功建单后才会预留座位。</p>

@@ -1,0 +1,33 @@
+goos: darwin
+goarch: arm64
+pkg: github.com/Zhang02xin/SeatFlow/internal/recommendation
+cpu: Apple M4
+BenchmarkSearch/144占用0-10             	   40972	      8181 ns/op	    8400 B/op	       7 allocs/op
+BenchmarkSearch/144占用0-10             	   44620	      8074 ns/op	    8400 B/op	       7 allocs/op
+BenchmarkSearch/144占用0-10             	   45670	      7894 ns/op	    8400 B/op	       7 allocs/op
+BenchmarkSearch/144占用60-10            	   38287	      9497 ns/op	    8400 B/op	       7 allocs/op
+BenchmarkSearch/144占用60-10            	   38282	      9380 ns/op	    8400 B/op	       7 allocs/op
+BenchmarkSearch/144占用60-10            	   36640	     10260 ns/op	    8400 B/op	       7 allocs/op
+BenchmarkSearch/144占用90-10            	   70410	      5136 ns/op	    8400 B/op	       7 allocs/op
+BenchmarkSearch/144占用90-10            	   70232	      5121 ns/op	    8400 B/op	       7 allocs/op
+BenchmarkSearch/144占用90-10            	   70912	      5114 ns/op	    8400 B/op	       7 allocs/op
+BenchmarkSearch/2000占用0-10            	    3289	    139179 ns/op	   99410 B/op	       7 allocs/op
+BenchmarkSearch/2000占用0-10            	    2476	    123939 ns/op	   99415 B/op	       7 allocs/op
+BenchmarkSearch/2000占用0-10            	    3091	    112136 ns/op	   99410 B/op	       7 allocs/op
+BenchmarkSearch/2000占用60-10           	    2318	    155717 ns/op	   99408 B/op	       7 allocs/op
+BenchmarkSearch/2000占用60-10           	    2323	    154284 ns/op	   99408 B/op	       7 allocs/op
+BenchmarkSearch/2000占用60-10           	    2356	    153487 ns/op	   99408 B/op	       7 allocs/op
+BenchmarkSearch/2000占用90-10           	    4935	     72321 ns/op	   99408 B/op	       7 allocs/op
+BenchmarkSearch/2000占用90-10           	    5025	     73020 ns/op	   99408 B/op	       7 allocs/op
+BenchmarkSearch/2000占用90-10           	    4881	     73095 ns/op	   99408 B/op	       7 allocs/op
+BenchmarkSearch/20000占用0-10           	     294	   1215704 ns/op	  967792 B/op	       7 allocs/op
+BenchmarkSearch/20000占用0-10           	     309	   1168021 ns/op	  967760 B/op	       7 allocs/op
+BenchmarkSearch/20000占用0-10           	     307	   1165708 ns/op	  967789 B/op	       7 allocs/op
+BenchmarkSearch/20000占用60-10          	     171	   2119046 ns/op	  967811 B/op	       7 allocs/op
+BenchmarkSearch/20000占用60-10          	     165	   2157597 ns/op	  967764 B/op	       7 allocs/op
+BenchmarkSearch/20000占用60-10          	     160	   2388451 ns/op	  967760 B/op	       7 allocs/op
+BenchmarkSearch/20000占用90-10          	     338	    931877 ns/op	  967761 B/op	       7 allocs/op
+BenchmarkSearch/20000占用90-10          	     405	    879223 ns/op	  967781 B/op	       7 allocs/op
+BenchmarkSearch/20000占用90-10          	     403	    949300 ns/op	  967762 B/op	       7 allocs/op
+PASS
+ok  	github.com/Zhang02xin/SeatFlow/internal/recommendation	10.175s

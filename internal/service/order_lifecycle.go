@@ -50,13 +50,27 @@ func (s *OrderReservation) changeOrder(ctx context.Context, buyer, id uint64, ta
 	}
 	ctx, cancel := context.WithTimeout(ctx, ReservationBudget)
 	defer cancel()
-	order, _, err := s.transitionOrder(ctx, buyer, id, target)
+	order, changed, err := s.transitionOrder(ctx, buyer, id, target)
+	if err == nil && !changed {
+		s.metrics.TxEvent(lifecycleAction(target), "idempotent")
+	}
 	return orderState(order), err
 }
 
 func (s *OrderReservation) Expire(ctx context.Context, id uint64) (bool, error) {
 	_, changed, err := s.transitionOrder(ctx, 0, id, expired)
 	return changed, err
+}
+
+func lifecycleAction(target string) string {
+	switch target {
+	case paid:
+		return "pay"
+	case cancelled:
+		return "cancel"
+	default:
+		return "expire"
+	}
 }
 
 func (s *OrderReservation) transitionOrder(ctx context.Context, buyer, id uint64, target string) (model.Order, bool, error) {
@@ -72,6 +86,7 @@ func (s *OrderReservation) transitionOrder(ctx context.Context, buyer, id uint64
 		if err != nil {
 			return model.Order{}, false, orderTransitionError(err)
 		}
+		release = s.observeConnection(lifecycleAction(target), release)
 		startedFinish := false
 		defer func() {
 			if !startedFinish {
@@ -105,6 +120,7 @@ func (s *OrderReservation) transitionOrder(ctx context.Context, buyer, id uint64
 			return model.Order{}, false, ErrOrderTransitionRetry
 		}
 		number := repository.ReservationMySQLNumber(bodyErr)
+		s.observeLockError(lifecycleAction(target), number)
 		if number != 1213 && number != 1205 {
 			return order, false, orderTransitionError(bodyErr)
 		}
@@ -113,15 +129,23 @@ func (s *OrderReservation) transitionOrder(ctx context.Context, buyer, id uint64
 		if attempt == reservationAttempts || !waitReservationRetry(ctx) {
 			break
 		}
+		s.metrics.TxEvent(lifecycleAction(target), "retry")
 		slog.InfoContext(ctx, "订单状态事务重试", "order_id", id, "next_attempt", attempt+1)
 	}
 	return model.Order{}, false, ErrOrderTransitionRetry
 }
 
 func (s *OrderReservation) applyOrderTransition(tx *gorm.DB, buyer, id uint64, target string) (model.Order, bool, error) {
-	order, err := s.repo.LifecycleOrder(tx, id, buyer, true)
+	var order model.Order
+	var err error
+	if target == expired {
+		order, err = s.repo.LockExpirationCandidate(tx, id)
+	} else {
+		order, err = s.repo.LifecycleOrder(tx, id, buyer, true)
+	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		if target == expired {
+			s.metrics.TxEvent("expire", "skip_locked_or_missing")
 			return order, false, nil
 		}
 		err = ErrOrderNotFound

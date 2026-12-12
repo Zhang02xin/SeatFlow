@@ -34,17 +34,15 @@ func lifecyclePayBeforeDeadline(t *testing.T, db *gorm.DB, cfg *mysqldriver.Conf
 		return !reservationDBTime(t, db.WithContext(ctx)).Before(deadline)
 	})
 	scanner := newLifecycleWorker(db)
-	done := make(chan error, 1)
-	go func() { done <- scanner.ScanOnce(t.Context()) }()
-	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
+	requireOK(t, scanner.ScanOnce(t.Context()))
+	assertEqual(t, "截止后跳过仍持有订单锁的支付", uint64(1), scanner.Stats().Skipped)
 	release()
 	lifecycleAssert(t, awaitReservation(t, pay), 200, "", nil)
-	requireOK(t, <-done)
 	order := assertLifecycleState(t, db, 801, "PAID", 1)
 	if !order.PaidAt.Before(deadline) {
 		t.Fatalf("确认时间应早于截止: %v >= %v", order.PaidAt, deadline)
 	}
-	t.Log("截止前完成支付判定并暂停真实 COMMIT，截止后 Worker 实际扫描到候选并等待订单锁；支付提交后 Worker 跳过")
+	t.Log("截止前完成支付判定并暂停真实 COMMIT，截止后 Worker 扫描候选并跳过订单锁，支付仍成功")
 }
 
 func pauseLifecycleCommit(t *testing.T, cfg *mysqldriver.Config) (*gorm.DB, <-chan struct{}, func()) {
@@ -146,12 +144,16 @@ func lifecycleDuplicateWorkers(t *testing.T, db *gorm.DB, _ *mysqldriver.Config)
 	left, right := newLifecycleWorker(db), newLifecycleWorker(db)
 	a, b := make(chan error, 1), make(chan error, 1)
 	go func() { a <- left.ScanOnce(t.Context()) }()
-	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
 	go func() { b <- right.ScanOnce(t.Context()) }()
-	waitForReservationLock(t, db, "orders", "PRIMARY", 2)
-	requireOK(t, holder.Commit().Error)
 	requireOK(t, <-a)
 	requireOK(t, <-b)
+	assertEqual(t, "两个 Worker 均跳过被锁候选", uint64(2), left.Stats().Skipped+right.Stats().Skipped)
+	requireOK(t, holder.Commit().Error)
+	go func() { a <- left.ScanOnce(t.Context()) }()
+	go func() { b <- right.ScanOnce(t.Context()) }()
+	requireOK(t, <-a)
+	requireOK(t, <-b)
+	assertEqual(t, "只释放一次", uint64(1), left.Stats().Released+right.Stats().Released)
 	old := assertLifecycleState(t, db, 801, "EXPIRED", 0)
 	changed, err := newLifecycleService(db).Expire(t.Context(), 801)
 	requireOK(t, err)
@@ -159,7 +161,7 @@ func lifecycleDuplicateWorkers(t *testing.T, db *gorm.DB, _ *mysqldriver.Config)
 	final := assertLifecycleState(t, db, 801, "EXPIRED", 0)
 	assertEqual(t, "保持初次关闭时间", *old.ClosedAt, *final.ClosedAt)
 	assertEqual(t, "保持初次更新时间", old.UpdatedAt, final.UpdatedAt)
-	t.Log("两个 Worker 取到同一候选，观察到第二个等待订单主键，提交后仅一次释放")
+	t.Log("两个 Worker 跳过被锁主键，锁归还后重新扫描，库存只释放一次")
 }
 
 func lifecycleWorkerCursor(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
@@ -179,29 +181,16 @@ func lifecycleWorkerCursor(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
 	seedLifecycleOrder(t, db, 805, 101, 707, now.Add(-time.Minute))
 	holder := openReservationTransaction(t, db)
 	lockLifecycleOrder(t, holder, 803)
-	started := time.Now()
-	done := make(chan error, 1)
-	go func() { done <- scanner.ScanOnce(t.Context()) }()
-	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
-	requireOK(t, <-done)
-	elapsed := time.Since(started)
-	if elapsed < 5*time.Second || elapsed > 6500*time.Millisecond {
-		t.Fatalf("扫描应耗尽默认 5 秒预算，实际 %v", elapsed)
-	}
-	t.Logf("持锁候选实际耗尽轮次预算，用时 %v", elapsed)
-	for id := uint64(803); id <= 805; id++ {
-		assertLifecycleState(t, db, id, "PENDING_PAYMENT", 1)
-	}
-	requireOK(t, holder.Commit().Error)
 	requireOK(t, scanner.ScanOnce(t.Context()))
 	assertLifecycleState(t, db, 803, "PENDING_PAYMENT", 1)
 	assertLifecycleState(t, db, 804, "EXPIRED", 0)
 	assertLifecycleState(t, db, 805, "EXPIRED", 0)
+	requireOK(t, holder.Commit().Error)
 	requireOK(t, db.Create(&model.SeatAllocation{OrderID: 801, ShowtimeID: 101, SeatID: 701}).Error)
 	requireOK(t, scanner.ScanOnce(t.Context()))
 	assertLifecycleState(t, db, 801, "EXPIRED", 0)
 	assertLifecycleState(t, db, 803, "EXPIRED", 0)
-	t.Log("缺失占用的 801 未阻塞 802；803 耗尽预算时 804/805 仍待支付，下一轮两单释放，下一趟回收修复后的 801 与 803")
+	t.Log("缺失占用的 801 未阻塞 802，持锁的 803 未阻塞 804/805，下一趟回收此前失败和跳过的订单")
 }
 
 type lifecycleProcess struct {
@@ -263,24 +252,25 @@ func lifecycleRestart(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
 	seedLifecycleOrder(t, db, 803, 101, 703, now.Add(-time.Minute))
 	httpHolder, workerHolder := openReservationTransaction(t, db), openReservationTransaction(t, db)
 	lockLifecycleOrder(t, httpHolder, 801)
-	lockLifecycleOrder(t, workerHolder, 802)
+	var locked uint64
+	requireOK(t, workerHolder.Raw("SELECT order_id FROM seat_allocations WHERE showtime_id=101 AND seat_id=702 FOR UPDATE").Row().Scan(&locked))
 	binary := buildServer(t)
 	first := startLifecycleProcess(t, binary, cfg)
-	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
+	waitForReservationLock(t, db, "seat_allocations", "PRIMARY", 1)
 	done := make(chan reservationHTTPResult, 1)
 	go func() { done <- lifecycleRequest(t.Context(), first.base, "POST", orderPath(801)+"/pay", "501") }()
-	waitForReservationLock(t, db, "orders", "PRIMARY", 2)
+	waitForReservationLock(t, db, "orders", "PRIMARY", 1)
 	requireOK(t, first.cmd.Process.Signal(syscall.SIGTERM))
 	waitReservationCondition(t, "退出时停止接收新请求", func(ctx context.Context) bool {
 		return lifecycleRequest(ctx, first.base, "GET", "/healthz", "501").err != nil
 	})
 	requireOK(t, httpHolder.Commit().Error)
+	requireOK(t, workerHolder.Commit().Error)
 	lifecycleAssert(t, awaitReservation(t, done), 200, "", nil)
 	awaitLifecycleExit(t, first)
 	assertLifecycleState(t, db, 801, "PAID", 1)
-	assertLifecycleState(t, db, 802, "PENDING_PAYMENT", 1)
+	assertLifecycleState(t, db, 802, "EXPIRED", 0)
 	assertLifecycleState(t, db, 803, "PENDING_PAYMENT", 1)
-	requireOK(t, workerHolder.Commit().Error)
 
 	restarted := startLifecycleProcess(t, binary, cfg)
 	waitReservationCondition(t, "重启后重新释放两笔到期订单", func(ctx context.Context) bool {
@@ -291,7 +281,7 @@ func lifecycleRestart(t *testing.T, db *gorm.DB, cfg *mysqldriver.Config) {
 	stopLifecycleProcess(t, restarted)
 	assertLifecycleState(t, db, 802, "EXPIRED", 0)
 	assertLifecycleState(t, db, 803, "EXPIRED", 0)
-	t.Log("SIGTERM 后新连接被拒绝，已开始的 HTTP 支付正常响应，Worker 当轮中止且未领取下一笔；重启后两笔到期订单均释放")
+	t.Log("SIGTERM 停止新连接，已开始的支付和回收在宽限期完成；未开始的候选在重启后释放")
 }
 
 func lifecycleExplain(t *testing.T, db *gorm.DB, _ *mysqldriver.Config) {

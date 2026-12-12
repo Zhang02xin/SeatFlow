@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
@@ -64,6 +65,8 @@ func RegisterOrderReservation(router *gin.Engine, reservation *service.OrderRese
 			writeError(c, http.StatusNotFound, "NOT_FOUND", err.Error())
 		case errors.Is(err, service.ErrSaleNotOpen):
 			writeError(c, http.StatusConflict, "SALE_NOT_OPEN", err.Error())
+		case errors.Is(err, service.ErrPriceChanged):
+			writeError(c, http.StatusConflict, "PRICE_CHANGED", err.Error())
 		case errors.Is(err, service.ErrSeatUnavailable):
 			writeError(c, http.StatusConflict, "SEAT_UNAVAILABLE", err.Error())
 		case errors.Is(err, service.ErrIdempotencyConflict):
@@ -127,7 +130,16 @@ func readReservationRequest(req *http.Request) (service.ReservationRequest, erro
 		seen[id] = true
 		seatIDs = append(seatIDs, id)
 	}
-	return service.ReservationRequest{BuyerID: buyer, RequestKey: keys[0], ShowtimeID: showtimeID, SeatIDs: seatIDs}, nil
+	result = service.ReservationRequest{BuyerID: buyer, RequestKey: keys[0], ShowtimeID: showtimeID, SeatIDs: seatIDs}
+	if values := req.Header.Values("X-SeatFlow-Quote"); len(values) > 0 {
+		currency, amount, ok := strings.Cut(values[0], ":")
+		total, err := strconv.ParseUint(amount, 10, 64)
+		if len(values) != 1 || !ok || len(currency) != 3 || strings.Trim(currency, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "" || err != nil {
+			return service.ReservationRequest{}, errors.New("推荐报价须为币种及整数总价")
+		}
+		result.Quote = &service.Quote{Currency: currency, Total: total}
+	}
+	return result, nil
 }
 
 func decodeReservationBody(decoder *json.Decoder) (string, []string, error) {

@@ -50,8 +50,11 @@ func (l *Limiter) Check(ctx context.Context, route Route, showtime uint64) (time
 		quotas = append(quotas, quota{l.prefix + "global:" + laneNames[group], l.config.Lanes[group]})
 	}
 	quotas = append(quotas, quota{l.prefix + "route:" + routeNames[route], l.config.Routes[route]})
-	if route == Create || route == SeatMap {
+	if route == Create || route == SeatMap || route == Recommend {
 		rule := l.config.CreateShow
+		if route == Recommend {
+			rule = l.config.RecommendShow
+		}
 		if route == SeatMap {
 			rule = l.config.SeatmapShow
 		}

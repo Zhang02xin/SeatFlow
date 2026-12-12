@@ -1,4 +1,4 @@
-import type { Event, ID, NotificationPage, Order, OrderState, Reservation, SeatMap, Showtime, ShowtimeDetail } from './types'
+import type { Event, ID, NotificationPage, Order, OrderState, Reservation, Recommendations, SeatMap, Showtime, ShowtimeDetail } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -12,6 +12,7 @@ export class ApiError extends Error {
 }
 
 const hints: Record<string, string> = {
+  PRICE_CHANGED: '票价已变化，请重新推荐或手动选座。',
   SEAT_UNAVAILABLE: '部分座位已被占用或停用，已请求刷新座位图。请重新选座。',
   SALE_NOT_OPEN: '当前场次暂不可售，请查看其它场次。',
   ORDER_EXPIRED: '订单已达到支付截止时间，已请求刷新订单状态。',
@@ -36,7 +37,7 @@ export function canRetryReservation(error: unknown) {
   return !(error instanceof ApiError) || error.status === 0 || error.status === 429 || error.status >= 500
 }
 
-type Request = { buyer?: ID; method?: 'POST'; body?: object; key?: string; signal?: AbortSignal; fresh?: boolean }
+type Request = { buyer?: ID; method?: 'POST'; body?: object; key?: string; quote?: string; signal?: AbortSignal; fresh?: boolean }
 async function request<T>(path: string, options: Request = {}): Promise<T> {
   const timer = AbortSignal.timeout(8000)
   const signal = options.signal ? AbortSignal.any([options.signal, timer]) : timer
@@ -46,6 +47,7 @@ async function request<T>(path: string, options: Request = {}): Promise<T> {
       method: options.method ?? 'GET', cache: 'no-store', signal,
       headers: {
         ...(options.buyer && { 'X-Dev-Buyer-ID': options.buyer }),
+        ...(options.quote && { 'X-SeatFlow-Quote': options.quote }),
         ...(options.key && { 'Idempotency-Key': options.key }),
         ...(options.body && { 'Content-Type': 'application/json' }),
         ...(options.fresh !== undefined && { 'Cache-Control': options.fresh ? 'no-cache' : 'no-store' }),
@@ -84,8 +86,10 @@ export const api = {
   showtimes: (id: ID) => request<{ items: Showtime[] }>('/events/' + segment(id) + '/showtimes'),
   showtime: (id: ID, signal?: AbortSignal) => request<ShowtimeDetail>('/showtimes/' + segment(id), { signal }),
   seats: (id: ID, signal?: AbortSignal, fresh = false) => request<SeatMap>('/showtimes/' + segment(id) + '/seats', { signal, fresh }),
-  reserve: (buyer: ID, showtime: ID, seats: ID[], key: string) =>
-    request<Reservation>('/orders', { buyer, method: 'POST', key, body: { showtime_id: showtime, seat_ids: seats } }),
+  recommend: (id: ID, params: URLSearchParams, signal: AbortSignal) =>
+    request<Recommendations>('/showtimes/' + segment(id) + '/recommendations?' + params, { signal }),
+  reserve: (buyer: ID, showtime: ID, seats: ID[], key: string, quote?: string) =>
+    request<Reservation>('/orders', { buyer, method: 'POST', key, quote, body: { showtime_id: showtime, seat_ids: seats } }),
   orders: (buyer: ID, cursor: string | null = null, signal?: AbortSignal) =>
     request<{ items: Order[]; next_cursor: string | null }>(
       '/orders?' + new URLSearchParams(cursor ? { limit: '6', cursor } : { limit: '6' }), { buyer, signal }),

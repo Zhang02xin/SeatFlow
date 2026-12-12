@@ -1,5 +1,53 @@
 name: seatflow
 
+x-seatflow: &seatflow
+  image: seatflow-app:3.7
+  build:
+    context: ..
+    target: app
+  profiles: [demo]
+  environment: &seatflow-env
+    HTTP_ADDR: 0.0.0.0:8080
+    GIN_MODE: release
+    MYSQL_DSN: "${MYSQL_USER:-seatflow}:${MYSQL_PASSWORD}@tcp(mysql:3306)/${MYSQL_DATABASE:-seatflow}?timeout=2s&readTimeout=5s&writeTimeout=5s"
+    SEATFLOW_DEV_RESERVATION: 'true'
+    SEATFLOW_PROXY_DEMO: 'true'
+    SEATFLOW_PROXY_SECRET: ${SEATFLOW_PROXY_SECRET:-}
+    SEATFLOW_DB_TOTAL: ${SEATFLOW_DB_TOTAL:-100}
+    SEATFLOW_DB_RESERVED: ${SEATFLOW_DB_RESERVED:-20}
+    SEATFLOW_DB_REPLICAS: ${SEATFLOW_DB_REPLICAS:-2}
+    SEATFLOW_METRICS_ADDR: ${SEATFLOW_METRICS_ADDR:-}
+    SEATFLOW_METRICS_TOKEN: ${SEATFLOW_METRICS_TOKEN:-}
+    SEATFLOW_LOAD_METRICS: 'true'
+    REDIS_ADDR: redis:6379
+    SEATFLOW_RATE_MODE: redis
+    SEATFLOW_RATE_NAMESPACE: ${SEATFLOW_RATE_NAMESPACE:-seatflow}
+    SEATFLOW_RATE_INSTANCES: ${SEATFLOW_DB_REPLICAS:-2}
+    SEATFLOW_RATE_CREATE: ${SEATFLOW_RATE_CREATE:-2200:300}
+    SEATFLOW_RATE_RECOMMEND: ${SEATFLOW_RATE_RECOMMEND:-240:32}
+    SEATFLOW_RATE_RECOMMEND_SHOW: ${SEATFLOW_RATE_RECOMMEND_SHOW:-80:12}
+    SEATFLOW_RECOMMEND_SLOTS: ${SEATFLOW_RECOMMEND_SLOTS:-2}
+    SEATFLOW_RATE_PAY: ${SEATFLOW_RATE_PAY:-1600:200}
+    SEATFLOW_RATE_CREATE_SHOW: ${SEATFLOW_RATE_CREATE_SHOW:-900:120}
+    SEATFLOW_NOTIFICATIONS: 'true'
+    KAFKA_BROKERS: kafka:9092
+    KAFKA_COMMIT_BATCH: ${KAFKA_COMMIT_BATCH:-16}
+    SEATFLOW_NOTIFICATION_SLOTS: ${SEATFLOW_NOTIFICATION_SLOTS:-2}
+    KAFKA_TOPIC_PREFIX: ${KAFKA_TOPIC_PREFIX:-seatflow}
+  depends_on:
+    mysql:
+      condition: service_healthy
+  networks: [default, cache, events, ingress, scrape]
+  cpus: 1.0
+  mem_limit: 256m
+  read_only: true
+  stop_grace_period: 22s
+  healthcheck:
+    test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+    interval: 3s
+    timeout: 2s
+    retries: 10
+
 services:
   mysql:
     image: mysql:8.4
@@ -72,10 +120,126 @@ services:
       retries: 12
       start_period: 15s
 
+  seatflow-a:
+    <<: *seatflow
+    environment:
+      <<: *seatflow-env
+      SEATFLOW_INSTANCE: a
+
+  seatflow-b:
+    <<: *seatflow
+    environment:
+      <<: *seatflow-env
+      SEATFLOW_INSTANCE: b
+
+  migrate:
+    <<: *seatflow
+    profiles: [migration]
+    entrypoint: ["/usr/local/bin/seatflow-migrate"]
+    networks: [default]
+    healthcheck:
+      disable: true
+
+  nginx:
+    image: seatflow-gateway:3.6
+    build:
+      context: ..
+      target: gateway
+    profiles: [demo]
+    environment:
+      SEATFLOW_GATEWAY_METRICS: ${SEATFLOW_GATEWAY_METRICS:-false}
+      SEATFLOW_PROXY_SECRET: ${SEATFLOW_PROXY_SECRET:-}
+    networks: [ingress]
+    volumes:
+      - gateway_metrics:/run/seatflow-observer
+    ports:
+      - "127.0.0.1:${SEATFLOW_WEB_PORT:-8080}:80"
+    cpus: 0.5
+    mem_limit: 64m
+
+  observer:
+    <<: *seatflow
+    profiles: [monitor]
+    entrypoint: ["/usr/local/bin/seatflow-observe"]
+    volumes:
+      - gateway_metrics:/run/seatflow-observer
+    healthcheck:
+      test: ["CMD-SHELL", 'wget -q -O /dev/null --header="Authorization: Bearer $$SEATFLOW_METRICS_TOKEN" http://127.0.0.1:9092/metrics']
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    cpus: 0.3
+    mem_limit: 96m
+
+  outbox-admin:
+    <<: *seatflow
+    profiles: [monitor-tools]
+    entrypoint: ["/usr/local/bin/seatflow-outbox"]
+    networks: [default, events]
+    volumes:
+      - gateway_metrics:/run/seatflow-observer
+    healthcheck:
+      disable: true
+
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    profiles: [monitor]
+    entrypoint: ["/bin/sh", "/etc/seatflow/start-prometheus.sh"]
+    environment:
+      SEATFLOW_METRICS_TOKEN: ${SEATFLOW_METRICS_TOKEN:-}
+    networks: [scrape, dashboards]
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring:/etc/seatflow:ro
+      - prometheus_data:/prometheus
+    tmpfs: ["/tmp:mode=1777,size=1m"]
+    cpus: 0.5
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    profiles: [monitor]
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+    networks: [dashboards]
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/dashboards/provider.yaml:/etc/grafana/provisioning/dashboards/seatflow.yaml:ro
+      - ./monitoring/grafana/dashboards/seatflow.json:/etc/grafana/dashboards/seatflow.json:ro
+      - ./monitoring/grafana/datasources/prometheus.yaml:/etc/grafana/provisioning/datasources/seatflow.yaml:ro
+    cpus: 0.75
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
 volumes:
   mysql_data:
   kafka_data:
+  gateway_metrics:
+  prometheus_data:
+  grafana_data:
 
 networks:
   cache:
   events:
+  ingress:
+  scrape:
+    internal: true
+  dashboards:

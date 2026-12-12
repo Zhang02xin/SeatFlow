@@ -14,8 +14,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-func (r *Runtime) consume(ctx context.Context, producer *kgo.Client) {
-	for ctx.Err() == nil {
+func (r *Runtime) consume(ctx, drain context.Context, producer *kgo.Client) {
+	for ctx.Err() == nil && drain.Err() == nil {
 		client, err := kgo.NewClient(kgo.SeedBrokers(r.settings.Brokers...),
 			kgo.ConsumeTopics(r.settings.Events()), kgo.ConsumerGroup(r.settings.Group()),
 			kgo.DialTimeout(time.Second), kgo.RequestTimeoutOverhead(2*time.Second), kgo.SessionTimeout(10*time.Second),
@@ -35,41 +35,55 @@ func (r *Runtime) consume(ctx context.Context, producer *kgo.Client) {
 			slog.Error("Kafka 消费者配置无效", "error", err)
 			return
 		}
-		err = r.poll(ctx, client, producer)
+		err = r.poll(ctx, drain, client, producer)
 		// 任一步未确认都结束此会话，由已提交 Offset 决定下一次读取位置。
 		client.AllowRebalance()
 		leave, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		leaveErr := client.LeaveGroupContext(leave)
 		cancel()
 		client.Close()
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && drain.Err() == nil {
 			slog.Warn("Kafka 消费会话将重试", "error", errors.Join(err, leaveErr))
-			pause(ctx, time.Second)
+			pause(drain, time.Second)
 		}
 	}
 }
 
-func (r *Runtime) poll(ctx context.Context, client, producer *kgo.Client) error {
-	for ctx.Err() == nil {
-		fetches := client.PollRecords(ctx, 1)
+func (r *Runtime) poll(ctx, drain context.Context, client, producer *kgo.Client) error {
+	for ctx.Err() == nil && drain.Err() == nil {
+		fetches := client.PollRecords(drain, r.settings.commitBatch())
 		err := fetches.Err()
-		record := fetches.Records()
-		if err == nil && len(record) != 0 {
-			item := record[0]
+		if err == nil && drain.Err() == nil {
 			fetches.EachPartition(func(part kgo.FetchTopicPartition) {
-				if part.Topic == item.Topic && part.Partition == item.Partition {
-					r.stats.setLag(item.Partition, part.HighWatermark-item.Offset)
+				if len(part.Records) > 0 {
+					r.stats.setLag(part.Partition, part.HighWatermark-part.Records[0].Offset)
 				}
 			})
-			err = r.handle(ctx, producer, item)
-			if err == nil {
+			// 保持分区内顺序。遇到首个失败即停止，提交的前缀只包含已落库或已确认死信的记录。
+			var done []*kgo.Record
+			for _, item := range fetches.Records() {
+				if drain.Err() != nil || ctx.Err() != nil {
+					break
+				}
+				if err = r.handle(ctx, producer, item); err != nil {
+					break
+				}
+				done = append(done, item)
+			}
+			if len(done) > 0 {
 				commit, cancel := context.WithTimeout(ctx, 2*time.Second)
-				err = client.CommitRecords(commit, item)
+				start := time.Now()
+				commitErr := client.CommitRecords(commit, done...)
 				cancel()
-				if err != nil {
+				r.stats.commits.Add(1)
+				r.stats.commitMicros.Add(uint64(time.Since(start).Microseconds()))
+				if commitErr != nil {
 					r.stats.offsetErrors.Add(1)
+					err = errors.Join(err, commitErr)
 				} else {
-					r.stats.delivered(item.Partition)
+					for _, item := range done {
+						r.stats.delivered(item.Partition)
+					}
 				}
 			}
 		}
@@ -89,11 +103,14 @@ func (r *Runtime) handle(ctx context.Context, producer *kgo.Client, record *kgo.
 	}
 	for attempt := 0; ; attempt++ {
 		dbCtx, cancel := context.WithTimeout(ctx, time.Second)
+		start := time.Now()
 		created, err := r.repo.Store(dbCtx, event)
 		cancel()
+		r.observe.Background("notification_store", time.Since(start))
 		if err == nil {
 			if created {
 				r.stats.consumed.Add(1)
+				r.observe.BackgroundDelay("notification", time.Since(event.OccurredAt))
 			} else {
 				r.stats.duplicates.Add(1)
 			}

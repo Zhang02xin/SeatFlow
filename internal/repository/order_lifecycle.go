@@ -83,6 +83,10 @@ func (r *OrderReservation) CommittedOrder(ctx context.Context, id, buyer uint64)
 	return r.LifecycleOrder(r.db.WithContext(ctx), id, buyer, false)
 }
 
+func (r *OrderReservation) LockExpirationCandidate(tx *gorm.DB, id uint64) (model.Order, error) {
+	return scanOrderRow[model.Order](tx.Raw("SELECT buyer_id, "+orderColumns+" FROM orders WHERE id = ? FOR UPDATE SKIP LOCKED", id))
+}
+
 type OrderSeat struct {
 	ShowtimeID uint64
 	SeatID     uint64

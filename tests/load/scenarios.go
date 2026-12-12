@@ -412,6 +412,21 @@ type expiryReport struct {
 	Backlog                     []backlogPoint
 }
 
+// 到期验收要求最终建单成功，首轮突发可以触发读写分组的无排队准入。
+// 每次调用仍由 send 独立统计，只在确定未执行时用原键重试。
+func retryAdmission(ctx context.Context, send func() outcome) outcome {
+	out := send()
+	for i := 0; i < 4 && out.status == 503 && out.code == "DATABASE_OVERLOADED"; i++ {
+		select {
+		case <-ctx.Done():
+			return out
+		case <-time.After(25 * time.Millisecond << i):
+			out = send()
+		}
+	}
+	return out
+}
+
 func (h *harness) expire(ctx context.Context, show uint64, count int) (phase, expiryReport, error) {
 	orders, deadline, err := h.expirationFixture(ctx, show, count)
 	if err != nil {
@@ -450,7 +465,7 @@ func (h *harness) expire(ctx context.Context, show uint64, count int) (phase, ex
 					defer close(done)
 					launch(min(20, count), func(i int) {
 						buyer, key, seat := uint64(4500+i), "load-expiry-"+strconv.Itoa(i), uint64(i+1)
-						out := h.book(ctx, w, "create", buyer, show, key, []uint64{seat})
+						out := retryAdmission(ctx, func() outcome { return h.book(ctx, w, "create", buyer, show, key, []uint64{seat}) })
 						record := creation{key: key, buyer: buyer, show: show, id: out.id, seats: []uint64{seat}, status: out.status, code: out.code}
 						if out.status == 201 {
 							record.terminal = "PENDING_PAYMENT"
@@ -460,7 +475,7 @@ func (h *harness) expire(ctx context.Context, show uint64, count int) (phase, ex
 							w.issue("到期后重新预订失败：座位 %d HTTP %d", seat, out.status)
 						}
 						path := fmt.Sprintf("/api/v1/orders/%d/cancel", orders[i].ID)
-						stale := h.send(ctx, w, "stale_cancel", "POST", path, orders[i].BuyerID, "", "")
+						stale := retryAdmission(ctx, func() outcome { return h.send(ctx, w, "stale_cancel", "POST", path, orders[i].BuyerID, "", "") })
 						if stale.status != 409 || stale.code != "ORDER_EXPIRED" {
 							w.issue("旧单取消未返回到期冲突：%d", orders[i].ID)
 						}

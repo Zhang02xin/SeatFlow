@@ -73,7 +73,7 @@ func TestKafkaNotifications(t *testing.T) {
 	requireOK(t, repository.MigrateNotifications(ctx, fresh))
 
 	cutoff := reservationDBTime(t, db)
-	budget, jobs := admission.PartitionNotifications(8, 2)
+	budget, jobs := admission.PartitionNotifications(8, 2, 2)
 	orderRepo := repository.NewOrderReservation(db)
 	orders := service.NewProtectedOrderReservation(orderRepo, budget)
 	orders.EnableTerminalEvents()

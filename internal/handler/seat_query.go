@@ -141,5 +141,6 @@ func writeResult(c *gin.Context, result any, err error) {
 }
 
 func writeError(c *gin.Context, status int, code, message string) {
+	c.Set("seatflow_http_error", code)
 	c.JSON(status, gin.H{"error": gin.H{"code": code, "message": message}})
 }

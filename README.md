@@ -4,7 +4,7 @@ SeatFlow 是一个基于 Go 的高并发票务与智能座位分配系统。当�
 
 ## 开发路线
 
-3.3 已交付 Kafka、Transactional Outbox 和终态站内通知。后续完成多实例任务协调和监控，再通过综合压测及故障恢复验收封版。 [第三阶段路线与验收门槛](docs/milestones/03.0-architecture-evolution.md) · [3.2 验收](docs/milestones/03.2-traffic-admission.md)
+3.7 综合压测、通知追赶优化和故障恢复见验收报告。3.8 为最终验收与封版。 [第三阶段路线](docs/milestones/03.0-architecture-evolution.md) · [3.7 性能与恢复](docs/milestones/03.7-capacity-and-recovery.md)
 
 ## 技术栈
 
@@ -127,6 +127,34 @@ SEATFLOW_DEV_RESERVATION=true SEATFLOW_NOTIFICATIONS=true KAFKA_BROKERS=127.0.0.
 
 在演示页面的「通知」入口查看支付成功、取消或超时关闭结果。迁移前的历史终态沿用原订单历史。 [配置及恢复命令](docs/milestones/03.3-kafka-outbox.md)
 
+## 双实例 Compose 演示
+
+在 `.env` 中填写 `SEATFLOW_PROXY_SECRET`，可用 `openssl rand -hex 24` 生成。普通 MySQL、Redis 和 Kafka 的启动方式继续可用。双实例镜像同时构建 Go 应用和前端，宿主机只需 Docker 与 Compose。
+
+```sh
+docker compose --env-file .env -f deployments/compose.yaml --profile demo build seatflow-a nginx
+docker compose --env-file .env -f deployments/compose.yaml up -d --wait mysql redis kafka
+docker compose --env-file .env -f deployments/compose.yaml run --rm migrate
+docker compose --env-file .env -f deployments/compose.yaml --profile demo up -d --wait seatflow-a seatflow-b nginx
+curl -fsS http://127.0.0.1:8080/readyz
+```
+
+已有基础表时使用上面的迁移命令。全新空演示库使用 `run --rm migrate -init-base`，再导入演示夹具。浏览器与 API 统一通过宿主回环入口访问，端口由 `SEATFLOW_WEB_PORT` 配置。默认总预算 100，预留 20，两个实例各 40。启动、停机及卷保护见详细说明。 [双实例运维](docs/milestones/03.4-multi-instance.md)
+
+## 智能选座
+
+在售场次座位图展开「智能选座」，填写人数、总预算、区域和位置偏好，切换候选后点击「确认选座」。默认必须连座。座位变化时可重新推荐。已有数据库沿用当前结构，更新镜像后通过原 Compose 演示入口访问。 [推荐接口、限流与验收](docs/milestones/03.6-smart-seating.md)
+
+## 双实例监控
+
+`monitor` profile 启动 Prometheus、Grafana 和独立依赖采样器。按 3.5 文档配置独立采集令牌及 Grafana 密码，再运行以下命令。在双实例 Compose 入口下开启采集时，需要重建应用和网关容器以加载开关。
+
+```sh
+docker compose --env-file .env -f deployments/compose.yaml --profile monitor up -d --wait observer prometheus grafana
+```
+
+Grafana 默认监听宿主回环 3000，Prometheus 为 9090。 [配置、运行和实际验收](docs/milestones/03.5-observability.md)
+
 ## 本地电影院购票演示
 
 准备 Go、Docker、Node.js 22.18 及以上版本和 npm。以下流程使用独立容器和专用库 `seatflow_frontend_demo`，与 Compose 的开发库隔离。运行命令前确认宿主端口 3307、8080 和 5173 空闲。
@@ -197,3 +225,7 @@ npm run test:e2e
 - [3.2 限流与数据库过载保护](docs/milestones/03.2-traffic-admission.md)
 
 - [3.3 Kafka 与 Transactional Outbox 验收](docs/milestones/03.3-kafka-outbox.md)
+- [3.4 双实例部署与后台任务协调验收](docs/milestones/03.4-multi-instance.md)
+- [3.5 Prometheus 与 Grafana 可观测性验收](docs/milestones/03.5-observability.md)
+- [3.6 智能选座与推荐预订](docs/milestones/03.6-smart-seating.md)
+- [3.7 综合压测、瓶颈定位与故障恢复](docs/milestones/03.7-capacity-and-recovery.md)

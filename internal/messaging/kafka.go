@@ -17,8 +17,16 @@ import (
 const sendBudget = 2 * time.Second
 
 type Settings struct {
-	Brokers []string
-	Prefix  string
+	Brokers     []string
+	Prefix      string
+	CommitBatch int
+}
+
+func (s Settings) commitBatch() int {
+	if s.CommitBatch < 1 {
+		return 16
+	}
+	return min(s.CommitBatch, 16)
 }
 
 func (s Settings) Events() string { return s.Prefix + ".orders.terminal.v1" }

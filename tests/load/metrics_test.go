@@ -21,7 +21,30 @@ func TestPhaseMetrics(t *testing.T) {
 	if p.LatencyMS != (latency{Mean: 4, P50: 3, P95: 10, P99: 10}) {
 		t.Fatalf("延迟统计错误: %+v", p.LatencyMS)
 	}
+	if p.SuccessMS.P95 != 3 || p.SuccessByOpMS["create"].P99 != 2 {
+		t.Fatal("成功延迟混入冲突或错误")
+	}
 	if p.OperationsMS["create"].P50 != 2 {
 		t.Fatalf("建单 P50 错误: %+v", p.OperationsMS)
+	}
+}
+
+func TestRetryAdmission(t *testing.T) {
+	for _, code := range []string{"DATABASE_OVERLOADED", "ORDER_RESULT_UNKNOWN", "SALE_NOT_OPEN", "RATE_LIMITED"} {
+		n := 0
+		r := retryAdmission(t.Context(), func() outcome {
+			n++
+			if n == 1 {
+				return outcome{status: 503, code: code}
+			}
+			return outcome{status: 201}
+		})
+		if code == "DATABASE_OVERLOADED" {
+			if n != 2 || r.status != 201 {
+				t.Fatal("准入拒绝未重试")
+			}
+		} else if n != 1 || r.code != code {
+			t.Fatal("不应重试", code)
+		}
 	}
 }

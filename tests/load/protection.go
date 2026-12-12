@@ -116,7 +116,8 @@ func (h *harness) runProtection(ctx context.Context, cfg options, report *suiteR
 }
 
 func (h *harness) protectionBurst(ctx context.Context, w *workload, cfg options, users int, show uint64, prefix string) error {
-	deadline := time.Now().Add(cfg.Duration)
+	start := time.Now()
+	deadline := start.Add(cfg.Duration)
 	normal := make(chan error, 1)
 	go func() {
 		normal <- h.mixed(ctx, w, min(12, users), cfg.Duration, show, prefix+"regular-", cfg.PayShows, 0)
@@ -124,6 +125,16 @@ func (h *harness) protectionBurst(ctx context.Context, w *workload, cfg options,
 	hotShow := show + 4 + uint64(cfg.PayShows)
 	launch(users, func(i int) {
 		for n := 0; ctx.Err() == nil && time.Now().Before(deadline); n++ {
+			// 固定到达节拍。单客户端最多一个在途，落后时跳过错过的节拍，不集中补发。
+			if cfg.BurstQPS > 0 {
+				elapsedSlots := int64(time.Since(start)) * int64(cfg.BurstQPS) / int64(time.Second)
+				n = max(n, int((elapsedSlots-int64(i))/int64(users)))
+				due := start.Add(time.Duration(n*users+i) * time.Second / time.Duration(cfg.BurstQPS))
+				if !due.Before(deadline) {
+					return
+				}
+				time.Sleep(time.Until(due))
+			}
 			if i%4 != 0 {
 				h.send(ctx, w, "burst_read", http.MethodGet, "/api/v1/showtimes/1", 0, "", "")
 				continue
