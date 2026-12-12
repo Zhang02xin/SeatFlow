@@ -4,7 +4,7 @@ SeatFlow 是一个基于 Go 的高并发票务与智能座位分配系统。当�
 
 ## 开发路线
 
-3.7 综合压测、通知追赶优化和故障恢复见验收报告。3.8 为最终验收与封版。 [第三阶段路线](docs/milestones/03.0-architecture-evolution.md) · [3.7 性能与恢复](docs/milestones/03.7-capacity-and-recovery.md)
+3.8 以 Git 标签 `v3.8.0` 冻结最终业务版本。部署命令、已知限制及验收证据见 [3.8 封版记录](docs/milestones/03.8-final-release.md)。 [第三阶段路线](docs/milestones/03.0-architecture-evolution.md) · [3.7 性能与恢复](docs/milestones/03.7-capacity-and-recovery.md)
 
 ## 技术栈
 
@@ -58,13 +58,13 @@ Go 服务默认最多打开和保留 100 条 MySQL 连接。可在进程环境�
 
 ### 首次初始化票务表
 
-确认 `MYSQL_DSN` 指向已创建的空数据库后，首次启动时同时设置 `MYSQL_INIT_SCHEMA=true`。下面的密码占位符需要换成本地应用用户密码。
+确认 `MYSQL_DSN` 指向已创建的空数据库后，运行显式迁移。下面的密码占位符需要换成本地应用用户密码。已有 2.8 基础表时省略 `-init-base`。
 
 ```sh
-MYSQL_INIT_SCHEMA=true MYSQL_DSN='seatflow:替换为本地应用用户密码@tcp(127.0.0.1:3306)/seatflow?timeout=5s&readTimeout=5s&writeTimeout=5s' go run ./cmd/server
+MYSQL_DSN='seatflow:替换为本地应用用户密码@tcp(127.0.0.1:3306)/seatflow?timeout=5s&readTimeout=5s&writeTimeout=5s' go run ./cmd/migrate -init-base
 ```
 
-日志出现 `MySQL 表结构初始化完成` 后，后续启动省略初始化开关。目标库已有表或视图时，启用开关会报错退出。MySQL 的 DDL 会隐式提交，初始化失败后可能留下部分表或约束。保留失败现场，检查错误后使用空库重新验证。
+日志出现 `3.3 订单通知结构已就绪` 后，可以正常启动应用。目标库已有表或视图时，`-init-base` 会报错退出。MySQL 的 DDL 会隐式提交，初始化失败后可能留下部分表或约束。保留失败现场，检查错误后使用空库重新验证。
 
 在 Docker 可用时运行数据库集成测试。测试会自动创建并清理临时 MySQL 容器及其数据库。
 
@@ -178,10 +178,10 @@ do
 done
 
 export MYSQL_DSN="seatflow_demo:${MYSQL_PASSWORD}@tcp(127.0.0.1:3307)/seatflow_frontend_demo?timeout=2s&readTimeout=5s&writeTimeout=5s"
-HTTP_ADDR=127.0.0.1:8080 SEATFLOW_DEV_RESERVATION=true MYSQL_INIT_SCHEMA=true go run ./cmd/server
+go run ./cmd/migrate -init-base
 ```
 
-首次建表完成后，另开终端在仓库根目录加载演示数据。客户端使用默认的遇错即停模式。脚本要求专用库名和八张空表。再次执行时会拒绝写入已有数据。
+首次建表完成后，在仓库根目录加载演示数据。客户端使用默认的遇错即停模式。脚本要求专用库名和八张空表。再次执行时会拒绝写入已有数据。
 
 ```sh
 docker exec -i seatflow-frontend-demo sh -c \
@@ -189,7 +189,13 @@ docker exec -i seatflow-frontend-demo sh -c \
   < scripts/frontend-demo.sql
 ```
 
-同一演示库后续启动 Go 服务时省略 `MYSQL_INIT_SCHEMA`。`SEATFLOW_DEV_RESERVATION=true` 只允许显式回环监听。结束时先停止 Go 和 Vite，再按需要执行 `docker stop seatflow-frontend-demo` 结束这次临时演示。
+导入后，在刚设置 `MYSQL_DSN` 的终端启动服务。
+
+```sh
+HTTP_ADDR=127.0.0.1:8080 SEATFLOW_DEV_RESERVATION=true go run ./cmd/server
+```
+
+`SEATFLOW_DEV_RESERVATION=true` 只允许显式回环监听。结束时先停止 Go 和 Vite，再按需要执行 `docker stop seatflow-frontend-demo` 结束这次临时演示。
 
 ### 启动页面及验证
 
@@ -229,3 +235,4 @@ npm run test:e2e
 - [3.5 Prometheus 与 Grafana 可观测性验收](docs/milestones/03.5-observability.md)
 - [3.6 智能选座与推荐预订](docs/milestones/03.6-smart-seating.md)
 - [3.7 综合压测、瓶颈定位与故障恢复](docs/milestones/03.7-capacity-and-recovery.md)
+- [3.8 最终验收与封版](docs/milestones/03.8-final-release.md)

@@ -2,7 +2,7 @@
 
 SeatFlow 采用[模块化单体](decisions/0001-modular-monolith.md)。每个 Go 实例同时运行 HTTP 与后台任务，MySQL 独立保存持久化数据。支持本地单进程启动和 Nginx 统一入口的双实例 Compose 部署。
 
-本文描述已交付的运行架构。3.1 加入可选的 Redis 公开查询缓存，3.2 加入请求限流和数据库准入，3.3 加入 Kafka 订单终态通知，3.4 加入双实例部署与后台任务协调。其余目标拓扑、交易边界及验收顺序见 [3.0 总体架构演进](milestones/03.0-architecture-evolution.md)。
+本文描述 `v3.8.0` 封版的运行架构。 [3.8 验收记录](milestones/03.8-final-release.md)3.1 加入可选的 Redis 公开查询缓存，3.2 加入请求限流和数据库准入，3.3 加入 Kafka 订单终态通知，3.4 加入双实例部署与后台任务协调。其余目标拓扑、交易边界及验收顺序见 [3.0 总体架构演进](milestones/03.0-architecture-evolution.md)。
 
 ## 目录与职责
 
@@ -66,7 +66,7 @@ flowchart LR
 
 ## 数据库结构初始化
 
-设置 `MYSQL_INIT_SCHEMA=true` 时，现有服务在监听 HTTP 前使用 GORM AutoMigrate 建立空库表结构，再执行补充 SQL，保留已评审的数据库约束。普通启动沿用连接检查，测试通过同一初始化流程建立独立 MySQL 测试库。版本化迁移作为后续工程化优化。 [数据库初始化与持久化基础](milestones/02.2-database-migration.md)
+部署通过 `cmd/migrate` 执行通知表迁移。空库加 `-init-base` 用 GORM 和补充约束 SQL 建立基础表，已有 2.8 基础表只迁移通知表。普通启动检查连接，启用通知时校验所需结构。旧开发开关 `MYSQL_INIT_SCHEMA=true` 仍仅允许初始化空库。 [数据库初始化与持久化基础](milestones/02.2-database-migration.md)
 
 ## 数据一致性原则
 
@@ -82,4 +82,4 @@ flowchart LR
 
 ## 订单终态通知
 
-终态变更与 Outbox 同一事务提交。后台投递器在事务外向 Kafka 发送，确认后按租约令牌写回。消费组以 MySQL 的事件唯一键去重，串行落库后批量提交已完成记录的 Offset。投递器与消费者共享最多两个独立通知槽。站内通知按购票人分页，订单详情仍直接读取 MySQL。 [3.3 设计与验收](milestones/03.3-kafka-outbox.md) · [3.7 批量提交及容量对照](milestones/03.7-capacity-and-recovery.md)
+终态变更与 Outbox 同一事务提交。后台投递器在事务外向 Kafka 发送，确认后按租约令牌写回。消费组以 MySQL 的事件唯一键去重，串行落库后批量提交已完成记录的 Offset。投递器与消费者共享最多两个应用层通知准入槽，所有业务共用实例的 MySQL 连接池。站内通知按购票人分页，订单详情仍直接读取 MySQL。 [3.3 设计与验收](milestones/03.3-kafka-outbox.md) · [3.7 批量提交及容量对照](milestones/03.7-capacity-and-recovery.md)
