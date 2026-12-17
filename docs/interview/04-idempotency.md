@@ -42,9 +42,9 @@ Handler 将场次和座位字符串解析为正整数。Service 按数值对座�
 
 ## 前端保留原请求以便重试
 
-选座页在首次发送前，把买家、场次、原座位列表和生成的幂等键保存到标签页的 `sessionStorage`。超时、网络异常及 `5xx` 保留待确认请求。刷新会恢复这份请求，座位图刷新只有在不存在待确认请求时才从当前选择剔除不可选座位。收到成功响应或明确的 `4xx` 失败后，页面清掉待确认记录。 [选座初始化](../../web/src/pages/Seats.vue#L20) · [座位图刷新](../../web/src/pages/Seats.vue#L46) · [提交流程](../../web/src/pages/Seats.vue#L96) · [重试判定](../../web/src/api.ts#L33)
+选座页在首次发送前，把买家、场次、原座位列表和生成的幂等键保存到标签页的 `sessionStorage`。超时、网络异常及 `5xx` 保留待确认请求。刷新会恢复这份请求，座位图刷新只有在不存在待确认请求时才从当前选择剔除不可选座位。收到成功响应或明确的 `4xx` 失败后，页面清掉待确认记录。 [选座初始化](https://github.com/Zhang02xin/SeatFlow-Web/blob/main/src/pages/Seats.vue#L20) · [座位图刷新](https://github.com/Zhang02xin/SeatFlow-Web/blob/main/src/pages/Seats.vue#L46) · [提交流程](https://github.com/Zhang02xin/SeatFlow-Web/blob/main/src/pages/Seats.vue#L96) · [重试判定](https://github.com/Zhang02xin/SeatFlow-Web/blob/main/src/api.ts#L33)
 
-原样重试 `[701, 702]` 时，若原订单已提交，服务查到原单、摘要匹配，返回 `200`。如果沿用旧键却删掉 702，仍查得到原单，但摘要改变，返回 `409 IDEMPOTENCY_CONFLICT`。浏览器用例断言原单已提交、前端超时并刷新后原键和请求体原样重放，最终只有一个订单。本轮只核对断言。 [摘要比对](../../internal/service/order_reservation.go#L292) · [浏览器用例](../../web/tests/browser/02-purchase.spec.ts#L115)
+原样重试 `[701, 702]` 时，若原订单已提交，服务查到原单、摘要匹配，返回 `200`。如果沿用旧键却删掉 702，仍查得到原单，但摘要改变，返回 `409 IDEMPOTENCY_CONFLICT`。浏览器用例断言原单已提交、前端超时并刷新后原键和请求体原样重放，最终只有一个订单。本轮只核对断言。 [摘要比对](../../internal/service/order_reservation.go#L292) · [浏览器用例](https://github.com/Zhang02xin/SeatFlow-Web/blob/main/tests/browser/02-purchase.spec.ts#L115)
 
 ## 综合场景与专题复核
 

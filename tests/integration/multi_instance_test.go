@@ -91,7 +91,7 @@ func TestComposeMultiInstance(t *testing.T) {
 	})
 	if os.Getenv("SEATFLOW_COMPOSE_BROWSER") == "true" {
 		cmd := exec.CommandContext(ctx, "npm", "run", "test:e2e", "--", "deployment.spec.ts")
-		cmd.Dir = "../../web"
+		cmd.Dir = "../../../SeatFlow-Web"
 		cmd.Env = append(os.Environ(), "SEATFLOW_WEB_ORIGIN="+f.base, "SEATFLOW_COMPOSE_BROWSER=true")
 		out, err := cmd.CombinedOutput()
 		if err != nil {

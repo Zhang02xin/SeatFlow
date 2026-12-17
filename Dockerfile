@@ -18,9 +18,11 @@ ENTRYPOINT ["/usr/local/bin/seatflow"]
 
 FROM node:24-alpine AS web-build
 WORKDIR /web
-COPY web/package.json web/package-lock.json ./
+COPY --from=frontend /package.json /package-lock.json ./
 RUN npm ci --no-audit --no-fund
-COPY web ./
+COPY --from=frontend /index.html /tsconfig.json /vite.config.ts /playwright.config.ts ./
+COPY --from=frontend /src ./src
+COPY --from=frontend /public ./public
 RUN npm run build
 
 FROM nginx:1.30.9-alpine AS gateway

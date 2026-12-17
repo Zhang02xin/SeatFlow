@@ -21,4 +21,4 @@
 
 20,000 座场景中纯搜索均值的三轮中位数约 1.17 / 2.16 / 0.93 ms（0%、60%、90% 占用）。真实 20,000 座场次组 SQL 串接约 40 ms，混合负载成功推荐 P95 中位数约 219 ms，Redis 命中零。大图全量读、扫描、解码、合并等待共同构成请求成本，繁忙信号包含快照等待。影院视角、边缘区域的绝对距离及大快照缓存仍有边界。 [实际实验](../milestones/03.7-capacity-and-recovery.md)
 
-**源码与证据**　[算法](../../internal/recommendation/search.go) · [HTTP 编排](../../internal/handler/recommendations.go) · [前端](../../web/src/pages/Seats.vue) · [算法单测与基准](../../internal/recommendation/search_test.go) · [真实竞态及浏览器](../../tests/integration/recommendations_test.go)
+**源码与证据**　[算法](../../internal/recommendation/search.go) · [HTTP 编排](../../internal/handler/recommendations.go) · [前端](https://github.com/Zhang02xin/SeatFlow-Web/blob/main/src/pages/Seats.vue) · [算法单测与基准](../../internal/recommendation/search_test.go) · [真实竞态及浏览器](../../tests/integration/recommendations_test.go)

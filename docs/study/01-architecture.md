@@ -25,7 +25,7 @@ flowchart LR
 | `internal/service`、`internal/recommendation` | 交易编排、查询缓存和纯算法 |
 | `internal/repository`、`internal/model` | SQL、事务连接、模型、迁移和审计 |
 | `internal/worker`、`internal/messaging` | 到期扫描、投递、消费和回放 |
-| `web`、`deployments`、`cmd/observe` | 门面、实例拓扑和运行观测 |
+| `../SeatFlow-Web`、`deployments`、`cmd/observe` | 门面、实例拓扑和运行观测 |
 
 ## 启动到退出
 

@@ -129,6 +129,8 @@ SEATFLOW_DEV_RESERVATION=true SEATFLOW_NOTIFICATIONS=true KAFKA_BROKERS=127.0.0.
 
 ## 双实例 Compose 演示
 
+前端已独立为 [SeatFlow-Web](https://github.com/Zhang02xin/SeatFlow-Web) 仓库。构建网关、运行前端或浏览器集成测试时，请将两个仓库放在同一父目录下。网关通过 Compose 的 `additional_contexts` 读取 `../SeatFlow-Web`，单独开发 Go 服务无需前端仓库。
+
 在 `.env` 中填写 `SEATFLOW_PROXY_SECRET`，可用 `openssl rand -hex 24` 生成。普通 MySQL、Redis 和 Kafka 的启动方式继续可用。双实例镜像同时构建 Go 应用和前端，宿主机只需 Docker 与 Compose。
 
 ```sh
@@ -200,7 +202,7 @@ HTTP_ADDR=127.0.0.1:8080 SEATFLOW_DEV_RESERVATION=true go run ./cmd/server
 ### 启动页面及验证
 
 ```sh
-cd web
+cd ../SeatFlow-Web
 npm ci
 npm run dev
 ```

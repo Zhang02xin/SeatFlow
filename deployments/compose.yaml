@@ -145,6 +145,8 @@ services:
     build:
       context: ..
       target: gateway
+      additional_contexts:
+        frontend: ../../SeatFlow-Web
     profiles: [demo]
     environment:
       SEATFLOW_GATEWAY_METRICS: ${SEATFLOW_GATEWAY_METRICS:-false}
