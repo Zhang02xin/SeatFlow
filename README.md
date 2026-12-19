@@ -29,6 +29,22 @@ curl -fsS http://127.0.0.1:8080/healthz
 
 预期返回 HTTP 200 和 JSON 响应 `{"status":"ok"}`。可通过进程环境变量 `HTTP_ADDR` 调整监听地址。
 
+### 查询当前实例状态
+
+`GET /api/v1/system/status` 不需要买家身份，也不访问数据库。即使未配置 `MYSQL_DSN`，也可直接查询。代理演示模式仍需通过网关访问。
+
+```sh
+curl -i http://127.0.0.1:8080/api/v1/system/status
+```
+
+成功时返回 HTTP 200 和 `Cache-Control: no-store`，响应示例如下。
+
+```json
+{"service_name":"SeatFlow","server_time":"2026-12-19T09:00:12Z","started_at":"2026-12-19T09:00:00Z","uptime_seconds":12}
+```
+
+`server_time` 与 `started_at` 分别为请求处理时间和进入 `run` 的时间，均使用 UTC RFC3339 格式。`uptime_seconds` 按单调时钟计算，取非负整秒，重启后重新计时。多实例下各次请求可能命中不同进程。存活检查和就绪检查仍使用 `/healthz` 和 `/readyz`。
+
 ## 启动本地 MySQL
 
 安装 Docker 和 Compose V2 后，在仓库根目录复制配置模板。

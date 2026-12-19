@@ -35,6 +35,7 @@ func main() {
 }
 
 func run() error {
+	startedAt := time.Now()
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -118,6 +119,7 @@ func run() error {
 	router.Use(protectIngress(secret, cfg.Instance))
 	state := &servingState{}
 	router.GET("/healthz", handler.Healthz)
+	router.GET("/api/v1/system/status", handler.SystemStatus(startedAt))
 	router.GET("/readyz", func(c *gin.Context) { state.ready(c, pool) })
 	var cacheClient *redis.Client
 	if cfg.RedisAddr != "" {
