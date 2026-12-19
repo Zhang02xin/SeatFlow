@@ -29,7 +29,11 @@ SeatFlow 采用[模块化单体](decisions/0001-modular-monolith.md)。每个 Go
 
 ## 运行边界
 
-`GET /healthz` 返回 HTTP 200 和 `{"status":"ok"}`，表示 HTTP 服务可响应。设置 `MYSQL_DSN` 后，应用会在监听前通过 GORM 初始化 MySQL 连接，连接失败时退出。MySQL 容器使用应用账号查询 `SELECT 1` 来检查数据库健康状态。
+[Go 服务入口](../cmd/server/main.go)在监听前初始化已配置的 MySQL 连接，失败即退出。默认模式省略 `MYSQL_DSN` 时跳过连接，仍注册两个探针。MySQL 容器另用应用账号执行 `SELECT 1`，不能据此判断每个 Go 实例的连接池是否可用。
+
+- [`GET /healthz`](../internal/handler/health.go) 直接返回 200 和 `{"status":"ok"}`，只验证 HTTP 处理器可响应。
+- [`GET /readyz`](../cmd/server/ingress.go) 每次从请求上下文派生 250 ms 超时，调用 `sql.DB.PingContext`，预算包含等待连接的时间。未排空、有连接池且 Ping 成功时返回 200 和 `{"status":"ready"}`。已进入处理器但检查时发现排空、无池或 Ping 出错时返回 503 和 `{"status":"not_ready"}`。探针不校验业务表、Redis 或 Kafka，也不保证业务请求能取得准入名额。
+- 排空标记生效后，外层 `track` 在路由前拦截新请求，包括两个探针，返回 503 和 `{"error":{"code":"DRAINING","message":"实例正在停止"}}`。随后 `Shutdown` 关闭监听，新连接可能直接失败，不能依靠持续收到 503 判断停机完成。
 
 `/api/v1` 提供演出、场次与座位图查询。开发模式下提供建单、订单历史、模拟支付和取消接口。服务内 Worker 按订单截止时间回收占用。 [场次与座位查询](milestones/02.3-seat-query.md) · [影院演示与运行配置](milestones/02.7-frontend-demo.md)
 

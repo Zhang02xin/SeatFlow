@@ -21,13 +21,22 @@ SeatFlow 是一个基于 Go 的高并发票务与智能座位分配系统。当�
 go run ./cmd/server
 ```
 
-另开一个终端请求健康检查接口。
+### 直连 Go 服务检查存活和就绪
+
+另开终端执行以下命令。默认监听 `127.0.0.1:8080`，若启动时设置了 `HTTP_ADDR`，请替换为对应的可访问地址。保留 `-i` 可以同时看到状态行、响应头和错误正文。
 
 ```sh
-curl -fsS http://127.0.0.1:8080/healthz
+curl -i http://127.0.0.1:8080/healthz
+curl -i http://127.0.0.1:8080/readyz
 ```
 
-预期返回 HTTP 200 和 JSON 响应 `{"status":"ok"}`。可通过进程环境变量 `HTTP_ADDR` 调整监听地址。
+| 请求 | 条件 | HTTP 状态码 | 完整响应体 |
+| --- | --- | --- | --- |
+| `GET /healthz` | Go 服务能处理请求，无需访问数据库 | 200 | `{"status":"ok"}` |
+| `GET /readyz` | MySQL 连接池在 250 ms 预算内 Ping 成功 | 200 | `{"status":"ready"}` |
+| `GET /readyz` | 无连接池、Ping 失败或超时 | 503 | `{"status":"not_ready"}` |
+
+默认配置下不设 `MYSQL_DSN`，上面两条命令应依次得到 **200、503**。配置 DSN 后重启，若首次连接失败，进程会在监听前退出，两个接口都无法访问。若运行中 MySQL 中断，存活仍为 200，就绪变为 503，恢复后再次 Ping 成功即返回 200。Redis 和 Kafka 不参与就绪判断。停机排空时两条请求都可能被拦截，详见[运行边界](docs/architecture.md#运行边界)。
 
 ## 启动本地 MySQL
 
@@ -138,8 +147,12 @@ docker compose --env-file .env -f deployments/compose.yaml --profile demo build 
 docker compose --env-file .env -f deployments/compose.yaml up -d --wait mysql redis kafka
 docker compose --env-file .env -f deployments/compose.yaml run --rm migrate
 docker compose --env-file .env -f deployments/compose.yaml --profile demo up -d --wait seatflow-a seatflow-b nginx
-curl -fsS http://127.0.0.1:8080/readyz
+gateway="http://$(docker compose --env-file .env -f deployments/compose.yaml --profile demo port nginx 80)"
+curl -i "$gateway/healthz"
+curl -i "$gateway/readyz"
 ```
+
+网关默认也使用宿主机 `127.0.0.1:8080`，与单进程同时运行时先在 `.env` 设置其他空闲的 `SEATFLOW_WEB_PORT`。这里的 `/healthz` 由 Nginx 直接返回 200 和文本 `ok`（末尾有换行）。`/readyz` 返回 200 只说明至少一个实例就绪，见[逐实例检查与排查](docs/milestones/03.4-multi-instance.md#逐实例检查与排查)。
 
 已有基础表时使用上面的迁移命令。全新空演示库使用 `run --rm migrate -init-base`，再导入演示夹具。浏览器与 API 统一通过宿主回环入口访问，端口由 `SEATFLOW_WEB_PORT` 配置。默认总预算 100，预留 20，两个实例各 40。启动、停机及卷保护见详细说明。 [双实例运维](docs/milestones/03.4-multi-instance.md)
 
