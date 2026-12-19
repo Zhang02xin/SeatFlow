@@ -13,6 +13,10 @@ SeatFlow 是一个基于 Go 的高并发票务与智能座位分配系统。当�
 - GORM 1.31.2，配合 GORM MySQL 适配器 1.6.0 和 Go MySQL 驱动 1.10.2
 - MySQL 8.4 LTS，通过 Docker Compose V2 启动
 
+## 前后端联调
+
+首次运行 [SeatFlow-Web](https://github.com/Zhang02xin/SeatFlow-Web) 或遇到页面连接失败时，请看[前后端联调指南](docs/frontend-backend-integration.md)。指南涵盖演示库、本地 8080 / 9090 代理、Compose 双实例网关、浏览器抓包和分层排障。
+
 ## 启动 HTTP 服务
 
 在仓库根目录执行以下命令。仅验证 HTTP 服务时，可以直接启动 Go 进程。
@@ -220,6 +224,7 @@ npm run test:e2e
 
 ## 工程文档
 
+- [前后端联调与连接排查](docs/frontend-backend-integration.md)
 - [开发规范](AGENTS.md)
 - [总体架构](docs/architecture.md)
 - [第一阶段里程碑](docs/milestones/01-foundation.md)
