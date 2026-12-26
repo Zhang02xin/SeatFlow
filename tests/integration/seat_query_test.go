@@ -232,13 +232,13 @@ func checkQueryHTTP(t *testing.T, base string, db *gorm.DB) {
 	requireOK(t, db.Exec("UPDATE showtimes SET sales_open_at = UTC_TIMESTAMP(6) + INTERVAL 1 HOUR WHERE id = 105").Error)
 	getQuery(t, base, "/api/v1/events/1/showtimes", 200, "", &showtimes, false)
 	ids := make([]uint64, 0, len(showtimes.Items))
-	saleStates := make([]bool, 0, len(showtimes.Items))
+	saleStates := make([]string, 0, len(showtimes.Items))
 	for _, showtime := range showtimes.Items {
 		ids = append(ids, showtime.ID)
-		saleStates = append(saleStates, showtime.SaleOpen)
+		saleStates = append(saleStates, showtime.SaleState)
 	}
 	assertEqual(t, "公开场次按时间和 ID 排序", []uint64{105, 101, 102, 103}, ids)
-	assertEqual(t, "预售、在售及关售状态", []bool{false, true, true, false}, saleStates)
+	assertEqual(t, "预售、在售及关售状态", []string{"UPCOMING", "ON_SALE", "ON_SALE", "CLOSED"}, saleStates)
 	var detail service.ShowtimeDetail
 	getQuery(t, base, "/api/v1/showtimes/105", 200, "", &detail, false)
 	assertEqual(t, "列表与详情的开售时间一致", detail.SalesOpenAt, showtimes.Items[0].SalesOpenAt)

@@ -206,7 +206,7 @@ func TestRedisSeatQuery(t *testing.T) {
 		var openAt, closeAt time.Time
 		requireOK(t, db.Raw("SELECT sales_open_at, sales_close_at FROM showtimes WHERE id = 102").Row().Scan(&openAt, &closeAt))
 
-		read := func(wantOpen bool, wantOrigins uint64) {
+		read := func(wantState string, wantOrigins uint64) {
 			t.Helper()
 			list, err := queries.Showtimes(ctx, 1)
 			requireOK(t, err)
@@ -214,7 +214,8 @@ func TestRedisSeatQuery(t *testing.T) {
 			show := list.Items[2]
 			assertEqual(t, "目标场次 ID", uint64(102), show.ID)
 			assertEqual(t, "业务状态", "ON_SALE", show.Status)
-			assertEqual(t, "售卖状态", wantOpen, show.SaleOpen)
+			assertEqual(t, "售卖状态", wantState, show.SaleState)
+			assertEqual(t, "是否可购", wantState == "ON_SALE", show.SaleOpen)
 			assertEqual(t, "列表回源次数", wantOrigins, queries.QueryStats()["showtimes"].OriginQueries)
 		}
 		waitUntil := func(boundary time.Time) {
@@ -234,17 +235,17 @@ func TestRedisSeatQuery(t *testing.T) {
 			}
 		}
 
-		read(false, 1)
+		read("UPCOMING", 1)
 		assertTTL(2 * time.Second)
-		read(false, 1)
+		read("UPCOMING", 1)
 		waitUntil(openAt)
-		read(true, 2)
+		read("ON_SALE", 2)
 		assertTTL(2 * time.Second)
-		read(true, 2)
+		read("ON_SALE", 2)
 		waitUntil(closeAt)
-		read(false, 3)
+		read("CLOSED", 3)
 		assertTTL(30 * time.Second)
-		read(false, 3)
+		read("CLOSED", 3)
 		assertEqual(t, "同键命中次数", uint64(3), queries.QueryStats()["showtimes"].Hits)
 	})
 

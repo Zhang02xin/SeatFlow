@@ -38,6 +38,7 @@ type ShowtimeSummary struct {
 	Venue       Venue     `json:"venue"`
 	SalesOpenAt time.Time `json:"sales_open_at"`
 	SaleOpen    bool      `json:"sale_open"`
+	SaleState   string    `json:"sale_state"`
 }
 
 type ShowtimeList struct {
@@ -133,12 +134,20 @@ func (s *SeatQuery) loadShowtimes(ctx context.Context, eventID uint64) (Showtime
 			row.TimeZone == nil || row.SalesOpenAt == nil || row.SalesCloseAt == nil {
 			return ShowtimeList{}, 0, fmt.Errorf("场次 %d 的公开信息不完整", *row.ID)
 		}
-		openAt, closeAt := *row.SalesOpenAt, *row.SalesCloseAt
-		ttl = saleWindowTTL(ttl, *row.Status, openAt, closeAt, row.ObservedAt)
+		status, openAt, closeAt := *row.Status, *row.SalesOpenAt, *row.SalesCloseAt
+		ttl = saleWindowTTL(ttl, status, openAt, closeAt, row.ObservedAt)
+		open := saleOpen(status, openAt, closeAt, row.ObservedAt)
+		state := "CLOSED"
+		switch {
+		case open:
+			state = "ON_SALE"
+		case status == "ON_SALE" && row.ObservedAt.Before(openAt):
+			state = "UPCOMING"
+		}
 		list.Items = append(list.Items, ShowtimeSummary{
-			ID: *row.ID, StartsAt: *row.StartsAt, Status: *row.Status,
+			ID: *row.ID, StartsAt: *row.StartsAt, Status: status,
 			Venue:       Venue{ID: *row.VenueID, Name: *row.VenueName, TimeZone: *row.TimeZone},
-			SalesOpenAt: openAt, SaleOpen: saleOpen(*row.Status, openAt, closeAt, row.ObservedAt),
+			SalesOpenAt: openAt, SaleOpen: open, SaleState: state,
 		})
 	}
 	return list, ttl, nil
