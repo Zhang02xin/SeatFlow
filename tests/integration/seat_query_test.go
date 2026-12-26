@@ -229,12 +229,20 @@ func checkQueryHTTP(t *testing.T, base string, db *gorm.DB) {
 	getQuery(t, base, "/api/v1/events?after_id=0&after_id=0", 400, "INVALID_ARGUMENT", nil, false)
 
 	var showtimes service.ShowtimeList
+	requireOK(t, db.Exec("UPDATE showtimes SET sales_open_at = UTC_TIMESTAMP(6) + INTERVAL 1 HOUR WHERE id = 105").Error)
 	getQuery(t, base, "/api/v1/events/1/showtimes", 200, "", &showtimes, false)
 	ids := make([]uint64, 0, len(showtimes.Items))
+	saleStates := make([]bool, 0, len(showtimes.Items))
 	for _, showtime := range showtimes.Items {
 		ids = append(ids, showtime.ID)
+		saleStates = append(saleStates, showtime.SaleOpen)
 	}
 	assertEqual(t, "公开场次按时间和 ID 排序", []uint64{105, 101, 102, 103}, ids)
+	assertEqual(t, "预售、在售及关售状态", []bool{false, true, true, false}, saleStates)
+	var detail service.ShowtimeDetail
+	getQuery(t, base, "/api/v1/showtimes/105", 200, "", &detail, false)
+	assertEqual(t, "列表与详情的开售时间一致", detail.SalesOpenAt, showtimes.Items[0].SalesOpenAt)
+	assertEqual(t, "列表与详情的场地信息一致", detail.Venue, showtimes.Items[0].Venue)
 	for _, path := range []string{"/api/v1/events/2/showtimes", "/api/v1/events/3/showtimes"} {
 		getQuery(t, base, path, 200, "", &showtimes, false)
 		assertEqual(t, "已有演出的空场次列表", []service.ShowtimeSummary{}, showtimes.Items)
@@ -246,7 +254,6 @@ func checkQueryHTTP(t *testing.T, base string, db *gorm.DB) {
 		getQuery(t, base, path, 404, "NOT_FOUND", nil, false)
 	}
 
-	var detail service.ShowtimeDetail
 	getQuery(t, base, "/api/v1/showtimes/103", 200, "", &detail, false)
 	assertEqual(t, "关售场次详情", false, detail.SaleOpen)
 	assertEqual(t, "场地时区", "Asia/Shanghai", detail.Venue.TimeZone)
