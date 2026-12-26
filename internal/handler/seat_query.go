@@ -74,6 +74,7 @@ func (h seatQueryHandler) events(c *gin.Context) {
 func (h seatQueryHandler) showtimes(c *gin.Context) {
 	id, ok := pathID(c)
 	if ok {
+		c.Header("Cache-Control", "no-store")
 		if writePressure(c, checkTraffic(c.Request.Context(), h.limiter, traffic.Catalog, 0)) {
 			return
 		}

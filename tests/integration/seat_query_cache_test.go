@@ -60,7 +60,7 @@ func TestRedisSeatQuery(t *testing.T) {
 	t.Run("正负缓存、分页与损坏数据", func(t *testing.T) {
 		ctx := t.Context()
 		queries := newTestQueries(t, db, client, 8)
-		requireOK(t, client.Del(ctx, "sf:v1:catalog:events:first:20", "sf:v1:catalog:event:999:showtimes").Err())
+		requireOK(t, client.Del(ctx, "sf:v1:catalog:events:first:20", "sf:v2:catalog:event:999:showtimes").Err())
 		for range 2 {
 			_, err := queries.Events(ctx, 0, 20)
 			requireOK(t, err)
@@ -193,6 +193,60 @@ func TestRedisSeatQuery(t *testing.T) {
 			value, err := queries.Seats(ctx, 105)
 			return err == nil && !value.SaleOpen
 		})
+	})
+
+	t.Run("同一场次列表缓存跨开售和停售边界", func(t *testing.T) {
+		ctx := t.Context()
+		queries := newTestQueries(t, db, client, 8)
+		const key = "sf:v2:catalog:event:1:showtimes"
+		requireOK(t, db.Exec(`UPDATE showtimes SET
+			sales_open_at = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 2 SECOND),
+			sales_close_at = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 4 SECOND)
+			WHERE id = 102`).Error)
+		var openAt, closeAt time.Time
+		requireOK(t, db.Raw("SELECT sales_open_at, sales_close_at FROM showtimes WHERE id = 102").Row().Scan(&openAt, &closeAt))
+
+		read := func(wantState string, wantOrigins uint64) {
+			t.Helper()
+			list, err := queries.Showtimes(ctx, 1)
+			requireOK(t, err)
+			assertEqual(t, "公开场次条数", 4, len(list.Items))
+			show := list.Items[2]
+			assertEqual(t, "目标场次 ID", uint64(102), show.ID)
+			assertEqual(t, "业务状态", "ON_SALE", show.Status)
+			assertEqual(t, "售卖状态", wantState, show.SaleState)
+			assertEqual(t, "是否可购", wantState == "ON_SALE", show.SaleOpen)
+			assertEqual(t, "列表回源次数", wantOrigins, queries.QueryStats()["showtimes"].OriginQueries)
+		}
+		waitUntil := func(boundary time.Time) {
+			t.Helper()
+			waitForCacheCondition(t, 3*time.Second, func() bool {
+				var reached bool
+				requireOK(t, db.Raw("SELECT UTC_TIMESTAMP(6) >= ?", boundary).Row().Scan(&reached))
+				return reached
+			})
+		}
+		assertTTL := func(upper time.Duration) {
+			t.Helper()
+			ttl, err := client.PTTL(ctx, key).Result()
+			requireOK(t, err)
+			if ttl <= 0 || ttl > upper {
+				t.Fatalf("列表 TTL = %s，期望在 (0, %s] 内", ttl, upper)
+			}
+		}
+
+		read("UPCOMING", 1)
+		assertTTL(2 * time.Second)
+		read("UPCOMING", 1)
+		waitUntil(openAt)
+		read("ON_SALE", 2)
+		assertTTL(2 * time.Second)
+		read("ON_SALE", 2)
+		waitUntil(closeAt)
+		read("CLOSED", 3)
+		assertTTL(30 * time.Second)
+		read("CLOSED", 3)
+		assertEqual(t, "同键命中次数", uint64(3), queries.QueryStats()["showtimes"].Hits)
 	})
 
 	t.Run("Redis故障、同键合并、异键快速拒绝和恢复", func(t *testing.T) {

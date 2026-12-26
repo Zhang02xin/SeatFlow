@@ -5,7 +5,7 @@
 | 对象 | Key 与期限 | 限制 |
 | --- | --- | --- |
 | 演出首屏 | `sf:v1:catalog:events:first:<limit>`，30 秒基础 TTL | 仅无游标且 limit 为 3 或 20 |
-| 演出场次 | `sf:v1:catalog:event:<id>:showtimes`，30 秒 | 可见场次查询 |
+| 演出场次 | `sf:v2:catalog:event:<id>:showtimes`，至多 30 秒 | 可见场次与售卖状态，临近开售或停售时缩短有效期 |
 | 公开座位图 | `sf:v1:seatmap:<id>`，1 秒 | 按售卖开闭时间裁剪，保留库时快照 |
 | 确认不存在 | 沿用原业务 Key，TTL 2 秒 | 仅缓存确定的不存在，瞬时错误不填充 |
 | 场次详情和显式刷新 | 直接读，仍经准入 | 座位图处理器识别 `Cache-Control: no-cache` |

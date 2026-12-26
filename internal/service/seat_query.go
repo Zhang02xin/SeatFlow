@@ -32,10 +32,13 @@ type Venue struct {
 }
 
 type ShowtimeSummary struct {
-	ID       uint64    `json:"id,string"`
-	StartsAt time.Time `json:"starts_at"`
-	Status   string    `json:"status"`
-	Venue    Venue     `json:"venue"`
+	ID          uint64    `json:"id,string"`
+	StartsAt    time.Time `json:"starts_at"`
+	Status      string    `json:"status"`
+	Venue       Venue     `json:"venue"`
+	SalesOpenAt time.Time `json:"sales_open_at"`
+	SaleOpen    bool      `json:"sale_open"`
+	SaleState   string    `json:"sale_state"`
 }
 
 type ShowtimeList struct {
@@ -104,38 +107,50 @@ func (s *SeatQuery) loadEvents(ctx context.Context, afterID uint64, limit int) (
 
 func (s *SeatQuery) Showtimes(ctx context.Context, eventID uint64) (ShowtimeList, error) {
 	load := func(ctx context.Context) (ShowtimeList, time.Duration, error) {
-		value, err := s.loadShowtimes(ctx, eventID)
-		return value, ttlWithJitter(catalogTTL), err
+		return s.loadShowtimes(ctx, eventID)
 	}
 	if s.cache == nil {
 		return directQuery(ctx, nil, showtimeListCache, load)
 	}
 	return cachedQuery(ctx, s.cache, &s.cache.showtimes, showtimeListCache,
-		fmt.Sprintf("sf:v1:catalog:event:%d:showtimes", eventID), load)
+		fmt.Sprintf("sf:v2:catalog:event:%d:showtimes", eventID), load)
 }
 
-func (s *SeatQuery) loadShowtimes(ctx context.Context, eventID uint64) (ShowtimeList, error) {
+func (s *SeatQuery) loadShowtimes(ctx context.Context, eventID uint64) (ShowtimeList, time.Duration, error) {
 	rows, err := s.repo.Showtimes(ctx, eventID)
 	if err != nil {
-		return ShowtimeList{}, err
+		return ShowtimeList{}, 0, err
 	}
 	if len(rows) == 0 {
-		return ShowtimeList{}, ErrEventNotFound
+		return ShowtimeList{}, 0, ErrEventNotFound
 	}
 	list := ShowtimeList{Items: make([]ShowtimeSummary, 0, len(rows))}
+	ttl := ttlWithJitter(catalogTTL)
 	for _, row := range rows {
 		if row.ID == nil {
 			continue
 		}
-		if row.StartsAt == nil || row.Status == nil || row.VenueID == nil || row.VenueName == nil || row.TimeZone == nil {
-			return ShowtimeList{}, fmt.Errorf("场次 %d 的公开信息不完整", *row.ID)
+		if row.StartsAt == nil || row.Status == nil || row.VenueID == nil || row.VenueName == nil ||
+			row.TimeZone == nil || row.SalesOpenAt == nil || row.SalesCloseAt == nil {
+			return ShowtimeList{}, 0, fmt.Errorf("场次 %d 的公开信息不完整", *row.ID)
+		}
+		status, openAt, closeAt := *row.Status, *row.SalesOpenAt, *row.SalesCloseAt
+		ttl = saleWindowTTL(ttl, status, openAt, closeAt, row.ObservedAt)
+		open := saleOpen(status, openAt, closeAt, row.ObservedAt)
+		state := "CLOSED"
+		switch {
+		case open:
+			state = "ON_SALE"
+		case status == "ON_SALE" && row.ObservedAt.Before(openAt):
+			state = "UPCOMING"
 		}
 		list.Items = append(list.Items, ShowtimeSummary{
-			ID: *row.ID, StartsAt: *row.StartsAt, Status: *row.Status,
-			Venue: Venue{ID: *row.VenueID, Name: *row.VenueName, TimeZone: *row.TimeZone},
+			ID: *row.ID, StartsAt: *row.StartsAt, Status: status,
+			Venue:       Venue{ID: *row.VenueID, Name: *row.VenueName, TimeZone: *row.TimeZone},
+			SalesOpenAt: openAt, SaleOpen: open, SaleState: state,
 		})
 	}
-	return list, nil
+	return list, ttl, nil
 }
 
 func (s *SeatQuery) Showtime(ctx context.Context, showtimeID uint64) (ShowtimeDetail, error) {
@@ -206,11 +221,11 @@ func (s *SeatQuery) loadSeats(ctx context.Context, showtimeID uint64) (SeatMap, 
 			Status: status, Selectable: status == "AVAILABLE" && result.SaleOpen,
 		})
 	}
-	return result, seatTTL(first.ShowtimeStatus, first.SalesOpenAt, first.SalesCloseAt, first.ObservedAt), nil
+	ttl := saleWindowTTL(ttlWithJitter(seatMapTTL), first.ShowtimeStatus, first.SalesOpenAt, first.SalesCloseAt, first.ObservedAt)
+	return result, ttl, nil
 }
 
-func seatTTL(status string, opens, closes, observed time.Time) time.Duration {
-	ttl := ttlWithJitter(seatMapTTL)
+func saleWindowTTL(ttl time.Duration, status string, opens, closes, observed time.Time) time.Duration {
 	if status == "ON_SALE" {
 		if observed.Before(opens) {
 			return min(ttl, opens.Sub(observed))

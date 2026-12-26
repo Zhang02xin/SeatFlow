@@ -18,7 +18,8 @@ var ErrDatabaseUnavailable = errors.New("查询数据库暂不可用")
 const eventsSQL = `SELECT id, title FROM events WHERE id > ? ORDER BY id LIMIT ?`
 
 const showtimesSQL = `
-SELECT s.id, s.starts_at, s.status, v.id AS venue_id, v.name AS venue_name, v.time_zone
+SELECT s.id, s.starts_at, s.status, s.sales_open_at, s.sales_close_at,
+       v.id AS venue_id, v.name AS venue_name, v.time_zone, UTC_TIMESTAMP(6) AS observed_at
 FROM events e
 LEFT JOIN showtimes s ON s.event_id = e.id AND s.status IN ('ON_SALE', 'CLOSED')
 LEFT JOIN venues v ON v.id = s.venue_id
@@ -51,12 +52,15 @@ type EventRow struct {
 }
 
 type ShowtimeRow struct {
-	ID        *uint64
-	StartsAt  *time.Time
-	Status    *string
-	VenueID   *uint64
-	VenueName *string
-	TimeZone  *string
+	ID           *uint64
+	StartsAt     *time.Time
+	Status       *string
+	SalesOpenAt  *time.Time
+	SalesCloseAt *time.Time
+	VenueID      *uint64
+	VenueName    *string
+	TimeZone     *string
+	ObservedAt   time.Time
 }
 
 type ShowtimeDetailRow struct {
