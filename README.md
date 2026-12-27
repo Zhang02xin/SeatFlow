@@ -89,7 +89,11 @@ curl -fsS 'http://127.0.0.1:8080/api/v1/events?limit=20'
 curl -fsS 'http://127.0.0.1:8080/api/v1/events/1/showtimes'
 curl -fsS 'http://127.0.0.1:8080/api/v1/showtimes/101'
 curl -fsS 'http://127.0.0.1:8080/api/v1/showtimes/101/seats'
+curl -fsS 'http://127.0.0.1:8080/api/v1/showtimes/101/seat-availability?include=layout'
+curl -fsS -H 'Cache-Control: no-cache' 'http://127.0.0.1:8080/api/v1/showtimes/101/seat-availability'
 ```
+
+座位页首次加载用 `include=layout`，后续刷新只取可选状态和价格。两种响应均返回数据库快照时间。 [座位可选快照](docs/milestones/02.3-seat-query.md#座位可选快照)
 
 停止容器时执行以下命令。MySQL 数据保存在命名卷 `mysql_data` 中。保留现有卷，停机命令使用 `down`，省略 `-v`。
 

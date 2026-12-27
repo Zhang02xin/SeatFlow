@@ -34,6 +34,7 @@ func RegisterSeatQueries(router *gin.Engine, queries *service.SeatQuery, limiter
 	api.GET("/events/:id/showtimes", h.showtimes)
 	api.GET("/showtimes/:id", h.showtime)
 	api.GET("/showtimes/:id/seats", h.seats)
+	api.GET("/showtimes/:id/seat-availability", h.availability)
 }
 
 func (h seatQueryHandler) events(c *gin.Context) {
@@ -101,18 +102,43 @@ func (h seatQueryHandler) seats(c *gin.Context) {
 		if writePressure(c, checkTraffic(c.Request.Context(), h.limiter, traffic.SeatMap, id)) {
 			return
 		}
-		for _, value := range c.Request.Header.Values("Cache-Control") {
-			for directive := range strings.SplitSeq(value, ",") {
-				if strings.EqualFold(strings.TrimSpace(directive), "no-cache") {
-					result, err := h.queries.FreshSeats(c.Request.Context(), id)
-					writeResult(c, result, err)
-					return
-				}
-			}
+		if freshSeatRead(c.Request) {
+			result, err := h.queries.FreshSeats(c.Request.Context(), id)
+			writeResult(c, result, err)
+			return
 		}
 		result, err := h.queries.Seats(c.Request.Context(), id)
 		writeResult(c, result, err)
 	}
+}
+
+func (h seatQueryHandler) availability(c *gin.Context) {
+	id, ok := pathID(c)
+	if !ok {
+		return
+	}
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil || (query.Has("include") && (len(query["include"]) != 1 || query.Get("include") != "layout")) {
+		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "include 只能指定一次 layout")
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	if writePressure(c, checkTraffic(c.Request.Context(), h.limiter, traffic.SeatMap, id)) {
+		return
+	}
+	result, err := h.queries.Availability(c.Request.Context(), id, query.Has("include"), freshSeatRead(c.Request))
+	writeResult(c, result, err)
+}
+
+func freshSeatRead(request *http.Request) bool {
+	for _, value := range request.Header.Values("Cache-Control") {
+		for directive := range strings.SplitSeq(value, ",") {
+			if strings.EqualFold(strings.TrimSpace(directive), "no-cache") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func pathID(c *gin.Context) (uint64, bool) {

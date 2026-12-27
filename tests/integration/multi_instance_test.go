@@ -27,6 +27,17 @@ func TestComposeMultiInstance(t *testing.T) {
 	ctx := t.Context()
 	cutoff := reservationDBTime(t, f.db)
 
+	t.Run("跨实例可选快照", func(t *testing.T) {
+		for _, suffix := range []string{"", "?include=layout"} {
+			path := "/api/v1/showtimes/2012/seat-availability" + suffix
+			first := f.direct(ctx, "a", http.MethodGet, path, "", "", "", true)
+			second := f.direct(ctx, "b", http.MethodGet, path, "", "", "", true)
+			checkCompose(t, first, 200)
+			checkCompose(t, second, 200)
+			assertEqual(t, "跨实例读取同形态可选快照", string(first.body), string(second.body))
+		}
+	})
+
 	t.Run("统一入口和共享额度", func(t *testing.T) {
 		hits := map[string]int{}
 		for range 12 {

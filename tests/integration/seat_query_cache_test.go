@@ -97,6 +97,51 @@ func TestRedisSeatQuery(t *testing.T) {
 		assertEqual(t, "座位图未写负缓存", int64(0), count)
 	})
 
+	t.Run("可选快照按形态合并并保留原快照", func(t *testing.T) {
+		ctx := t.Context()
+		queries := newTestQueries(t, db, client, 2)
+		started, unblock := blockSeatQuery(t, db, "AS selectable")
+		type result struct {
+			value service.SeatAvailability
+			err   error
+		}
+		results := make(chan result, 2)
+		read := func() {
+			value, err := queries.Availability(ctx, 101, false, false)
+			results <- result{value, err}
+		}
+		go read()
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			t.Fatal("未捕获可选快照回源")
+		}
+		go read()
+		waitForCacheCondition(t, time.Second, func() bool {
+			return queries.QueryStats()["seatmap"].Coalesced == 1
+		})
+		unblock()
+		first, second := <-results, <-results
+		requireOK(t, first.err)
+		requireOK(t, second.err)
+		assertEqual(t, "合并请求共享快照", first.value.SnapshotAt, second.value.SnapshotAt)
+		assertEqual(t, "轻量回源次数", uint64(1), queries.QueryStats()["seatmap"].OriginQueries)
+		cached, err := queries.Availability(ctx, 101, false, false)
+		requireOK(t, err)
+		assertEqual(t, "缓存保持快照", first.value.SnapshotAt, cached.SnapshotAt)
+		layout, err := queries.Availability(ctx, 101, true, false)
+		requireOK(t, err)
+		if len(layout.Seats) == 0 || layout.Seats[0].AvailabilityLayout == nil || cached.Seats[0].AvailabilityLayout != nil {
+			t.Fatal("带布局与轻量形态未正确隔离")
+		}
+		fresh, err := queries.Availability(ctx, 101, true, true)
+		requireOK(t, err)
+		if !fresh.SnapshotAt.After(layout.SnapshotAt) {
+			t.Fatalf("强制刷新未回源: cached=%s fresh=%s", layout.SnapshotAt, fresh.SnapshotAt)
+		}
+		assertEqual(t, "两形态及强制刷新回源次数", uint64(3), queries.QueryStats()["seatmap"].OriginQueries)
+	})
+
 	t.Run("快照回填交错、归属核对与回源旁路", func(t *testing.T) {
 		ctx := t.Context()
 		queries := newTestQueries(t, db, client, 8)
@@ -327,6 +372,11 @@ func newTestQueries(t *testing.T, db *gorm.DB, client *redis.Client, permits int
 
 func blockSeatMapQuery(t *testing.T, db *gorm.DB) (<-chan struct{}, func()) {
 	t.Helper()
+	return blockSeatQuery(t, db, "a.order_id IS NOT NULL AS has_allocation")
+}
+
+func blockSeatQuery(t *testing.T, db *gorm.DB, sqlFragment string) (<-chan struct{}, func()) {
+	t.Helper()
 	started, release := make(chan struct{}), make(chan struct{})
 	unblock := sync.OnceFunc(func() { close(release) })
 	block := sync.OnceFunc(func() {
@@ -338,7 +388,7 @@ func blockSeatMapQuery(t *testing.T, db *gorm.DB) (<-chan struct{}, func()) {
 	})
 	const callback = "test:block-seat-map"
 	requireOK(t, db.Callback().Row().After("gorm:row").Register(callback, func(tx *gorm.DB) {
-		if strings.Contains(tx.Statement.SQL.String(), "a.order_id IS NOT NULL AS has_allocation") {
+		if strings.Contains(tx.Statement.SQL.String(), sqlFragment) {
 			block()
 		}
 	}))

@@ -51,10 +51,11 @@ type queryCache struct {
 	cancel      context.CancelFunc
 	workers     sync.WaitGroup
 
-	events    queryGroup[EventPage]
-	showtimes queryGroup[ShowtimeList]
-	seats     queryGroup[SeatMap]
-	counters  [queryObjectCount]queryCounters
+	events       queryGroup[EventPage]
+	showtimes    queryGroup[ShowtimeList]
+	seats        queryGroup[SeatMap]
+	availability queryGroup[SeatAvailability]
+	counters     [queryObjectCount]queryCounters
 }
 
 type queryGroup[T any] struct {
