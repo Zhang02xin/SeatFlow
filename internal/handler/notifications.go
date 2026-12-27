@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"net/url"
 
 	"github.com/Zhang02xin/SeatFlow/internal/model"
 	"github.com/Zhang02xin/SeatFlow/internal/repository"
@@ -18,16 +17,9 @@ type notificationPage struct {
 
 func RegisterNotifications(router *gin.Engine, repo *repository.Notifications, limiter *traffic.Limiter) {
 	router.GET("/api/v1/notifications", orderHandler(func(ctx context.Context, c *gin.Context, buyer uint64) (any, error) {
-		query, err := url.ParseQuery(c.Request.URL.RawQuery)
-		if err != nil || len(query["limit"]) > 1 || len(query["before_id"]) > 1 {
-			return nil, service.ErrInvalidReservation
-		}
-		limit := uint64(20)
-		if query.Has("limit") {
-			limit, err = reservationID(query.Get("limit"))
-			if err != nil || limit > 50 {
-				return nil, service.ErrInvalidReservation
-			}
+		query, limit, err := pageLimit(c.Request.URL.RawQuery, "before_id")
+		if err != nil {
+			return nil, err
 		}
 		var before uint64
 		if query.Has("before_id") {
@@ -39,7 +31,7 @@ func RegisterNotifications(router *gin.Engine, repo *repository.Notifications, l
 		if err := checkTraffic(ctx, limiter, traffic.ReadOrder, 0); err != nil {
 			return nil, err
 		}
-		rows, err := repo.List(ctx, buyer, before, int(limit)+1)
+		rows, err := repo.List(ctx, buyer, before, limit+1)
 		if err != nil {
 			if repository.ReservationUnavailable(err) {
 				return nil, repository.ErrDatabaseUnavailable
@@ -50,7 +42,7 @@ func RegisterNotifications(router *gin.Engine, repo *repository.Notifications, l
 		if page.Items == nil {
 			page.Items = []model.Notification{}
 		}
-		if uint64(len(rows)) > limit {
+		if len(rows) > limit {
 			page.Items = rows[:limit]
 			page.NextBeforeID = &rows[limit-1].ID
 		}

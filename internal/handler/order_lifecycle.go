@@ -25,20 +25,29 @@ type orderPage struct {
 	NextCursor *string             `json:"next_cursor"`
 }
 
+// pageLimit 校验分页上限和接口游标参数。
+func pageLimit(rawQuery, cursorName string) (url.Values, int, error) {
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil || len(query["limit"]) > 1 || len(query[cursorName]) > 1 {
+		return nil, 0, service.ErrInvalidReservation
+	}
+	limit := uint64(20)
+	if query.Has("limit") {
+		limit, err = reservationID(query.Get("limit"))
+		if err != nil || limit > 50 {
+			return nil, 0, service.ErrInvalidReservation
+		}
+	}
+	return query, int(limit), nil
+}
+
 func RegisterOrderLifecycle(router *gin.Engine, orders *service.OrderReservation, limiters ...*traffic.Limiter) {
 	limiter := routeLimiter(limiters)
 	api := router.Group("/api/v1/orders")
 	api.GET("", orderHandler(func(ctx context.Context, c *gin.Context, buyer uint64) (any, error) {
-		query, err := url.ParseQuery(c.Request.URL.RawQuery)
-		if err != nil || len(query["limit"]) > 1 || len(query["cursor"]) > 1 {
-			return nil, service.ErrInvalidReservation
-		}
-		limit := uint64(20)
-		if query.Has("limit") {
-			limit, err = reservationID(query.Get("limit"))
-			if err != nil || limit > 50 {
-				return nil, service.ErrInvalidReservation
-			}
+		query, limit, err := pageLimit(c.Request.URL.RawQuery, "cursor")
+		if err != nil {
+			return nil, err
 		}
 		var position repository.OrderPosition
 		if query.Has("cursor") {
@@ -50,7 +59,7 @@ func RegisterOrderLifecycle(router *gin.Engine, orders *service.OrderReservation
 		if err := checkTraffic(ctx, limiter, traffic.ReadOrder, 0); err != nil {
 			return nil, err
 		}
-		items, more, err := orders.ListOrders(ctx, buyer, position, int(limit))
+		items, more, err := orders.ListOrders(ctx, buyer, position, limit)
 		page := orderPage{Items: items}
 		if err == nil && more {
 			last := items[len(items)-1]
